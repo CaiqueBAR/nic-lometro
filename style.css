@@ -862,19 +862,24 @@ body.status-mode .sleep-char {
 
 /* Botões extras */
 .status-buttons {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   margin-top: 4px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .status-btn {
-  flex: 1 1 calc(33% - 8px);
+  grid-column: span 2;
+  width: 100%;
   min-width: 0;
-  padding: 11px 6px;
-  font-size: clamp(0.78rem, 3.2vw, 0.95rem);
+  padding: 10px 6px;
+  font-size: clamp(0.78rem, 3.2vw, 0.92rem);
   box-shadow: none;
   white-space: nowrap;
+}
+.status-btn:nth-child(4),
+.status-btn:nth-child(5) {
+  grid-column: span 3;
 }
 .status-btn.raiva-btn {
   background: linear-gradient(170deg, #ff6b4a 0%, #e8322c 55%, #b50d0d 100%);
