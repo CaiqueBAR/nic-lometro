@@ -1,0 +1,23 @@
+{
+  "name": "Nicolômetro",
+  "short_name": "Nicolômetro",
+  "description": "Como a menina Red Bull tá hoje?",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffe0ec",
+  "theme_color": "#ff4d8d",
+  "icons": [
+    {
+      "src": "fotoLogoApp.jpeg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "fotoLogoApp.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
