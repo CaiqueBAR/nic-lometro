@@ -146,13 +146,44 @@ slider.addEventListener("input", (e) => {
   applyStatus(null);
 });
 
+const STATUS_MESSAGES = {
+  raiva: "😡 Ela está com RAIVA! Foge! 🚨",
+  soninho: "😴 Ela está com Soninho",
+  toto: "💩 Totoooo!",
+  fominha: "🤤 Ela está com Fominhaaa 🍕",
+  denguinho: "🥺 Ela está Denguinhoo 💕",
+  preguicinha: "🦥 Ela está com Preguicinhaaa"
+};
+
+const NTFY_TOPIC = "nicolometro-caique-8f4k2m";
+
+function notifyMoodChange({ level, status }) {
+  const lvl = Math.max(1, Math.min(10, level ?? Number(slider.value)));
+  const l = LEVELS[lvl - 1];
+  const body = status && STATUS_MESSAGES[status]
+    ? STATUS_MESSAGES[status]
+    : `${l.emoji} Humor ${lvl}/10 — ${l.label}`;
+
+  fetch(`https://ntfy.sh/${NTFY_TOPIC}`, {
+    method: "POST",
+    headers: {
+      Title: "Nicolometro",
+      Priority: status === "raiva" ? "high" : "default"
+    },
+    body
+  }).catch(() => {});
+}
+
 // update (e não set) pra não apagar o seenAt que vive no mesmo nó
 async function saveMood({ level, status }) {
+  const finalLevel = level ?? Number(slider.value);
+  const finalStatus = status ?? null;
   await update(moodRef, {
-    level: level ?? Number(slider.value),
-    status: status ?? null,
+    level: finalLevel,
+    status: finalStatus,
     updatedAt: Date.now()
   });
+  notifyMoodChange({ level: finalLevel, status: finalStatus });
 }
 
 saveBtn.addEventListener("click", async () => {
