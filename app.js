@@ -36,10 +36,14 @@ const raivaDisplay = document.getElementById("raivaDisplay");
 const soninhoDisplay = document.getElementById("soninhoDisplay");
 const totoDisplay = document.getElementById("totoDisplay");
 const fominhaDisplay = document.getElementById("fominhaDisplay");
+const denguinhoDisplay = document.getElementById("denguinhoDisplay");
+const preguicinhaDisplay = document.getElementById("preguicinhaDisplay");
 const raivaBtn = document.getElementById("raivaBtn");
 const soninhoBtn = document.getElementById("soninhoBtn");
 const totoBtn = document.getElementById("totoBtn");
 const fominhaBtn = document.getElementById("fominhaBtn");
+const denguinhoBtn = document.getElementById("denguinhoBtn");
+const preguicinhaBtn = document.getElementById("preguicinhaBtn");
 const tickNow = document.getElementById("tickNow");
 
 // bolha com o número atual acompanha o pegador do slider
@@ -91,13 +95,17 @@ function applyStatus(status) {
   const isSoninho = next === "soninho";
   const isToto = next === "toto";
   const isFominha = next === "fominha";
-  const isNormal = !isRaiva && !isSoninho && !isToto && !isFominha;
+  const isDenguinho = next === "denguinho";
+  const isPreguicinha = next === "preguicinha";
+  const isNormal = !isRaiva && !isSoninho && !isToto && !isFominha && !isDenguinho && !isPreguicinha;
 
   normalDisplay.hidden = !isNormal;
   raivaDisplay.hidden = !isRaiva;
   soninhoDisplay.hidden = !isSoninho;
   totoDisplay.hidden = !isToto;
   fominhaDisplay.hidden = !isFominha;
+  denguinhoDisplay.hidden = !isDenguinho;
+  preguicinhaDisplay.hidden = !isPreguicinha;
   // no modo raiva/soninho a barra some e o personagem ocupa o espaço
   document.body.classList.toggle("status-mode", !isNormal);
 
@@ -176,6 +184,14 @@ totoBtn.addEventListener("click", async () => {
 
 fominhaBtn.addEventListener("click", async () => {
   await saveMood({ level: Number(slider.value), status: "fominha" });
+});
+
+denguinhoBtn.addEventListener("click", async () => {
+  await saveMood({ level: Number(slider.value), status: "denguinho" });
+});
+
+preguicinhaBtn.addEventListener("click", async () => {
+  await saveMood({ level: Number(slider.value), status: "preguicinha" });
 });
 
 // ── "Visto" manual ──
