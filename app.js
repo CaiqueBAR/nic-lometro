@@ -186,12 +186,12 @@ function notifyMoodChange({ level, status }) {
 async function saveMood({ level, status }) {
   const finalLevel = level ?? Number(slider.value);
   const finalStatus = status ?? null;
+  notifyMoodChange({ level: finalLevel, status: finalStatus });
   await update(moodRef, {
     level: finalLevel,
     status: finalStatus,
     updatedAt: Date.now()
   });
-  notifyMoodChange({ level: finalLevel, status: finalStatus });
 }
 
 saveBtn.addEventListener("click", async () => {
