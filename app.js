@@ -164,12 +164,11 @@ function notifyMoodChange({ level, status }) {
     ? STATUS_MESSAGES[status]
     : `${l.emoji} Humor ${lvl}/10 — ${l.label}`;
 
-  fetch(`https://ntfy.sh/${NTFY_TOPIC}`, {
+  const priority = status === "raiva" ? "high" : "default";
+  const url = `https://ntfy.sh/${NTFY_TOPIC}?title=Nicolometro&priority=${priority}`;
+
+  fetch(url, {
     method: "POST",
-    headers: {
-      Title: "Nicolometro",
-      Priority: status === "raiva" ? "high" : "default"
-    },
     body
   }).catch(() => {});
 }
