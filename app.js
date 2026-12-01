@@ -147,29 +147,38 @@ slider.addEventListener("input", (e) => {
 });
 
 const STATUS_MESSAGES = {
-  raiva: "😡 Ela está com RAIVA! Foge! 🚨",
-  soninho: "😴 Ela está com Soninho",
+  raiva: "😡 Ela está com RAIVA! Foge ou leva um chocolate 🚨🍫",
+  soninho: "😴 Ela está com Soninho... hora de ficar quietinho 🌙💤",
   toto: "💩 Totoooo!",
-  fominha: "🤤 Ela está com Fominhaaa 🍕",
-  denguinho: "🥺 Ela está Denguinhoo 💕",
-  preguicinha: "🦥 Ela está com Preguicinhaaa"
+  fominha: "🤤 Ela está com Fominhaaa! Pede comida logo 🍕🍔",
+  denguinho: "🥺 Ela está Denguinhoo... vai dar carinho 💕✨",
+  preguicinha: "🦥 Ela está com Preguicinhaaa... modo sofá ativado ☁️"
 };
 
 const NTFY_TOPIC = "nicolometro-caique-8f4k2m";
+const SITE_URL = "https://caiquebar.github.io/nic-lometro/";
+const ICON_URL = "https://caiquebar.github.io/nic-lometro/apple-touch-icon.png";
 
 function notifyMoodChange({ level, status }) {
   const lvl = Math.max(1, Math.min(10, level ?? Number(slider.value)));
   const l = LEVELS[lvl - 1];
-  const body = status && STATUS_MESSAGES[status]
+  const message = status && STATUS_MESSAGES[status]
     ? STATUS_MESSAGES[status]
     : `${l.emoji} Humor ${lvl}/10 — ${l.label}`;
 
-  const priority = status === "raiva" ? "high" : "default";
-  const url = `https://ntfy.sh/${NTFY_TOPIC}?title=Nicolometro&priority=${priority}`;
+  const payload = {
+    topic: NTFY_TOPIC,
+    title: "Nicolômetro 💕",
+    message,
+    priority: status === "raiva" ? 4 : 3,
+    click: SITE_URL,
+    icon: ICON_URL
+  };
 
-  fetch(url, {
+  fetch("https://ntfy.sh", {
     method: "POST",
-    body
+    body: JSON.stringify(payload),
+    keepalive: true
   }).catch(() => {});
 }
 
