@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Sala de cinema 🍿</title>
+  <link rel="icon" type="image/png" href="apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <meta name="theme-color" content="#1c0a13" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@400;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="cinema.css?v=1" />
+</head>
+
+<body data-view="loading">
+  <header class="top">
+    <a class="back" href="./">← Nicolômetro</a>
+    <h1>Sala de cinema</h1>
+    <div class="people" id="people"></div>
+  </header>
+
+  <p class="loading" data-show="loading">Abrindo a sala…</p>
+
+  <!-- Login: toca no nome, digita a senha uma vez e o aparelho lembra -->
+  <section class="panel" data-show="who">
+    <h2>Quem tá chegando? 🍿</h2>
+    <div class="who">
+      <button class="btn" type="button" data-who="nicoly"><span aria-hidden="true">🌸</span>Nicoly</button>
+      <button class="btn" type="button" data-who="caique"><span aria-hidden="true">💘</span>Caique</button>
+    </div>
+  </section>
+
+  <form class="panel" id="loginForm" data-show="login">
+    <h2 id="loginTitle">Oi! 💕</h2>
+    <input type="text" id="account" autocomplete="username" hidden readonly />
+    <label>Senha
+      <input type="password" id="password" autocomplete="current-password" required />
+    </label>
+    <p class="form-msg" id="loginMsg" role="status"></p>
+    <button class="btn primary" type="submit">Entrar</button>
+    <button class="btn link" type="button" id="switchBtn">Não sou eu</button>
+  </form>
+
+  <!-- Antessala: o clique aqui também libera som e microfone no navegador -->
+  <section class="panel" data-show="lobby">
+    <h2 id="hello">Oi! 💕</h2>
+    <p>Coloque o fone de ouvido. Sem ele, o som do filme volta pelo microfone e vira eco.</p>
+    <p class="form-msg" id="lobbyMsg" role="status"></p>
+    <button class="btn primary" type="button" id="joinBtn">Entrar na sala</button>
+    <button class="btn link" type="button" id="logoutBtn">Trocar de pessoa</button>
+  </section>
+
+  <!-- Sala -->
+  <main class="room" data-show="room">
+    <div class="screen" id="screen">
+      <video id="film" playsinline></video>
+      <video id="preview" playsinline muted></video>
+
+      <div class="screen-msg" id="waiting">
+        <p class="big" id="waitTitle"></p>
+        <p id="waitText"></p>
+      </div>
+
+      <button class="btn primary unblock" type="button" id="unblockBtn" hidden>Toque para ouvir</button>
+      <div class="countdown" id="countdown" aria-live="assertive" hidden></div>
+      <p class="toast" id="toast" role="status"></p>
+    </div>
+
+    <p class="stats" id="stats"></p>
+
+    <div class="dock">
+      <div class="group">
+        <button class="btn primary" type="button" id="shareBtn">Transmitir minha tela</button>
+        <select id="quality" aria-label="Qualidade da transmissão">
+          <option value="max">Máxima · 1080p 60</option>
+          <option value="film" selected>Filme · 1080p</option>
+          <option value="light">Internet fraca · 720p</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <button class="btn" type="button" id="playBtn">▶ Play juntos</button>
+        <button class="btn" type="button" id="pauseBtn">⏸ Pausa</button>
+      </div>
+
+      <div class="group">
+        <button class="btn" type="button" id="micBtn" aria-pressed="true">🎙 Microfone</button>
+        <button class="btn" type="button" id="fullBtn">⛶ Tela cheia</button>
+      </div>
+
+      <div class="group volumes" id="volumes">
+        <label>Filme <input type="range" id="filmVol" min="0" max="1" step="0.01" value="1" /></label>
+        <label>Voz <input type="range" id="voiceVol" min="0" max="1" step="0.01" value="1" /></label>
+      </div>
+
+      <button class="btn link" type="button" id="leaveBtn">Sair da sala</button>
+    </div>
+
+    <details class="help">
+      <summary>Qual modo usar?</summary>
+      <p><strong>Netflix, Prime, Disney+ e parecidos:</strong> eles bloqueiam a captura e a tela fica preta.
+        Cada um abre o filme na própria conta, em outra aba, no mesmo minuto. Depois é só apertar
+        <em>Play juntos</em>: três bipes curtos e, no bipe longo, os dois dão play.</p>
+      <p><strong>Vídeos do computador e sites sem bloqueio:</strong> use <em>Transmitir minha tela</em>, escolha
+        <em>Guia</em> e marque a opção de compartilhar o áudio. Só funciona no computador, de preferência no Chrome ou Edge.</p>
+    </details>
+
+    <audio id="voice"></audio>
+  </main>
+
+  <script type="module" src="cinema.js?v=1"></script>
+</body>
+
+</html>

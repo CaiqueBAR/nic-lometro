@@ -127,6 +127,18 @@ button:focus-visible {
 .toto-btn { --tone: #6b4526; color: var(--tone); }
 .toto-btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--tone); }
 
+.cinema-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--rose-deep);
+}
+.cinema-btn .short { display: none; }
+.cinema-btn:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+
 .seen-wrap {
   display: flex;
   align-items: center;
@@ -574,10 +586,32 @@ h1 {
     pointer-events: none;
   }
   .topbar > * { pointer-events: auto; }
+  .cinema-btn { margin-right: auto; }
   .card { max-width: 460px; }
+}
+/* janela média: não cabem lado a lado, o cinema desce uma linha */
+@media (min-width: 860px) and (max-width: 1079px) and (min-height: 521px) {
+  .cinema-btn { position: absolute; top: 48px; left: 0; }
 }
 @media (min-width: 1600px) and (min-height: 960px) {
   .card { max-width: 500px; }
+}
+
+/* celular: com altura sobrando o cinema ganha a própria linha;
+   sem sobra, fica entre os dois com o nome curto */
+@media (max-width: 479px) {
+  .topbar { flex-wrap: wrap; }
+  .cinema-btn { order: 3; flex: 1 0 100%; }
+}
+@media (max-width: 479px) and (max-height: 720px) {
+  .topbar { flex-wrap: nowrap; gap: 6px; }
+  .cinema-btn { order: 0; flex: none; }
+  .cinema-btn .long { display: none; }
+  .cinema-btn .short { display: inline; }
+  .corner-btn:not(.seen-btn) { padding: 0 10px; font-size: 0.78rem; }
+  .seen-wrap { padding-left: 10px; gap: 0; }
+  .seen-pill { font-size: 0.74rem; }
+  .seen-btn { width: 34px; }
 }
 
 /* telas bem baixinhas em pé (iPhone SE antigo) */

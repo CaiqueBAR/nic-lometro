@@ -42,6 +42,42 @@ git push -u origin main
 No GitHub: **Settings → Pages → Source: Deploy from a branch → Branch: `main` / root → Save**.
 Em ~1 min o site tá em `https://SEU_USUARIO.github.io/nicolometro/`.
 
+## Sala de cinema 🍿
+
+`cinema.html` é uma sala só para duas pessoas, com login. Dois modos:
+
+- **Transmitir minha tela:** imagem e som vão direto de um navegador pro outro (WebRTC), com voz junto. Só do computador.
+- **Play juntos:** para streamings que bloqueiam a captura (Netflix, Prime, Disney+…). Cada um abre o filme na própria conta e a sala dá a contagem sincronizada.
+
+### Ligar a sala (uma vez só, no [console do Firebase](https://console.firebase.google.com))
+
+1. **Authentication → Começar → E-mail/senha → Ativar.**
+2. **Authentication → Users → Adicionar usuário:** crie as duas contas, com a senha que vocês combinaram. Os e-mails são só nomes de usuário, não precisam existir:
+   - `nicoly@nicolometro.example.com`
+   - `caique@nicolometro.example.com`
+3. **Realtime Database → Regras:** depois de criar as contas, acrescente o bloco `cinema`. O `mood` continua como está.
+
+```json
+{
+  "rules": {
+    "mood": {
+      ".read": true,
+      ".write": true
+    },
+    "cinema": {
+      ".read": "auth != null && (auth.token.email === 'nicoly@nicolometro.example.com' || auth.token.email === 'caique@nicolometro.example.com')",
+      ".write": "auth != null && (auth.token.email === 'nicoly@nicolometro.example.com' || auth.token.email === 'caique@nicolometro.example.com')"
+    }
+  }
+}
+```
+
+A senha nunca vai no código: o repositório é público. Para trocar, apague e recrie a conta em **Users**.
+
+### Se não conectar entre as duas casas
+
+Algumas redes (principalmente 4G/5G) bloqueiam a conexão direta e precisam de um servidor TURN. Crie um em um provedor e salve os dados no **Realtime Database**, em `cinema/config/iceServers/0`, com as chaves `urls`, `username` e `credential`. Não coloque essa senha no código: o repositório é público.
+
 ## Como funciona
 
 - O humor fica salvo num nó `mood` do Realtime Database.
