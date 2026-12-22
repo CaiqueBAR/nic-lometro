@@ -18,7 +18,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@400;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="cinema.css?v=4" />
+  <link rel="stylesheet" href="cinema.css?v=6" />
 </head>
 
 <body data-view="loading">
@@ -33,13 +33,15 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></symbol>
       <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" /></symbol>
       <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.4" /><path d="M12 5v14" /></symbol>
+      <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.4" /><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor" /></symbol>
       <symbol id="i-hang" viewBox="0 0 24 24"><path d="M3.5 14.8c4.6-4.8 12.4-4.8 17 0l-2 2.4-3.8-1.6v-2.4a11 11 0 0 0-5.4 0v2.4l-3.8 1.6z" /></symbol>
       <symbol id="i-up" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5" /></symbol>
     </defs>
   </svg>
 
   <header class="top">
-    <a class="back" href="./" aria-label="Voltar ao Nicolômetro">← <span>Nicolômetro</span></a>
+    <a class="back" id="backBtn" href="./" aria-label="Voltar ao Nicolômetro">← <span>Nicolômetro</span></a>
     <h1>Sala de cinema</h1>
     <div class="people" id="people"></div>
   </header>
@@ -74,13 +76,14 @@
     <p>Coloque o fone de ouvido. Sem ele, o som do filme volta pelo microfone e vira eco.</p>
     <p class="form-msg" id="lobbyMsg" role="status"></p>
     <button class="btn primary" type="button" id="joinBtn">Entrar na sala</button>
-    <button class="btn link" type="button" id="logoutBtn">Trocar de pessoa</button>
+    <button class="btn link" type="button" id="changeBtn">Trocar de pessoa</button>
+    <button class="btn link" type="button" id="logoutBtn">Esquecer minha senha neste aparelho</button>
   </section>
 
   <!-- Sala -->
   <main class="room" data-show="room">
     <div class="screen" id="screen">
-      <video id="film" playsinline></video>
+      <video id="film" playsinline muted></video>
       <video id="preview" playsinline muted></video>
       <div class="cams" id="cams">
         <figure id="otherCam" hidden><video playsinline muted autoplay></video><figcaption></figcaption></figure>
@@ -105,6 +108,8 @@
         <button class="round" type="button" id="playBtn" hidden><svg class="ic" aria-hidden="true"><use href="#i-pause" /></svg></button>
         <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Posição do vídeo" hidden />
         <span id="time" hidden></span>
+        <button class="round" type="button" id="splitBtn" hidden><svg class="ic" aria-hidden="true"><use href="#i-split" /></svg></button>
+        <button class="round" type="button" id="pipBtn" aria-label="Janela flutuante" title="Janela flutuante" hidden><svg class="ic" aria-hidden="true"><use href="#i-pip" /></svg></button>
         <button class="round" type="button" id="fullBtn"><svg class="ic" aria-hidden="true"><use href="#i-full" /></svg></button>
       </div>
     </div>
@@ -131,6 +136,14 @@
 
       <!-- No computador abre só a parte pedida; no celular, uma folha com tudo -->
       <div class="menu" id="menu" hidden>
+        <section data-part="share">
+          <h3>O que você quer transmitir?</h3>
+          <div class="surfaces">
+            <button type="button" data-surface="browser"><strong>Uma guia do navegador</strong>Melhor para vídeos: som limpo, só daquela guia</button>
+            <button type="button" data-surface="window"><strong>Uma janela</strong>Só um programa aparece, o resto fica privado</button>
+            <button type="button" data-surface="monitor"><strong>A tela inteira</strong>Mostra tudo, até as notificações</button>
+          </div>
+        </section>
         <section data-part="mic">
           <h3>Microfone</h3>
           <div class="devices" data-kind="audioinput"></div>
@@ -172,8 +185,16 @@
       </div>
     </div>
 
+    <!-- som separado da imagem: celular pausa vídeo em segundo plano, mas não áudio -->
+    <audio id="filmSound"></audio>
     <audio id="voice"></audio>
   </main>
+
+  <!-- O Nicolômetro abre por cima, com a sala ligada por baixo -->
+  <div class="away" id="away" hidden>
+    <button type="button" id="returnBtn">🍿 A sala continua ligada · <strong>Voltar</strong></button>
+    <iframe id="awayFrame" title="Nicolômetro"></iframe>
+  </div>
 
   <!-- Abertura ao entrar na sala: um toque pula -->
   <div class="intro" id="intro" hidden>
@@ -182,7 +203,7 @@
     <button type="button">Pular</button>
   </div>
 
-  <script type="module" src="cinema.js?v=4"></script>
+  <script type="module" src="cinema.js?v=6"></script>
 </body>
 
 </html>

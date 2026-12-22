@@ -114,6 +114,7 @@ body {
   cursor: pointer;
 }
 .peek:hover { color: var(--text); }
+#logoutBtn { margin-top: -10px; font-size: 0.82rem; font-weight: 600; }
 .panel .form-msg { font-size: 0.9rem; color: var(--blush); }
 .form-msg:empty { display: none; }
 
@@ -140,7 +141,7 @@ body {
   .btn:not(.primary):not(.link):not([aria-pressed="false"]):not(:disabled):hover { background: #54223b; }
   .btn.link:hover { color: var(--text); }
 }
-:is(.btn, .tool, .devices button, .peek, .back, input, select, summary):focus-visible { outline: 2px solid var(--blush); outline-offset: 3px; }
+:is(.btn, .tool, .devices button, .surfaces button, .peek, .back, input, select, summary):focus-visible { outline: 2px solid var(--blush); outline-offset: 3px; }
 
 /* ── Sala: ocupa a janela inteira e nunca rola, como um aplicativo ── */
 [data-view="room"] { height: 100dvh; overflow: hidden; padding-bottom: 12px; overscroll-behavior: none; }
@@ -169,6 +170,26 @@ body {
 .screen[data-mode="share"] #preview { opacity: 0.18; }
 /* vídeo do computador: quem transmite também assiste */
 .screen[data-mode="play"] #preview { opacity: 1; z-index: 1; }
+/* os dois transmitindo: uma tela grande e a outra no canto (toque troca), ou lado a lado */
+.screen[data-mode="both"] :is(#film, #preview) { opacity: 1; }
+.screen video.small {
+  inset: auto auto 74px 12px;
+  z-index: 2;
+  width: clamp(120px, 26cqw, 340px);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #000;
+  box-shadow: 0 0 0 2px var(--blush), 0 10px 30px #000;
+  cursor: pointer;
+}
+.immersive .screen video.small { bottom: calc(136px + env(safe-area-inset-bottom)); }
+.screen[data-focus="split"] :is(#film, #preview) { width: 50%; }
+.screen[data-focus="split"] #preview { left: 50%; }
+@media (orientation: portrait) {
+  .screen[data-focus="split"] :is(#film, #preview) { width: 100%; height: 50%; }
+  .screen[data-focus="split"] #preview { left: 0; top: 50%; }
+}
 /* tela inteira compartilhada: sem espelho infinito */
 .screen[data-mode="share"].mirror #preview { opacity: 0; }
 
@@ -187,7 +208,7 @@ body {
 .screen-msg .problem { color: var(--blush); }
 .start .btn.wide { grid-column: 1 / -1; }
 .screen-msg .big { font-size: clamp(1.1rem, 3.4vw, 1.6rem); font-weight: 700; color: var(--text); }
-.screen:is([data-mode="watch"], [data-mode="play"]) .screen-msg { display: none; }
+.screen:is([data-mode="watch"], [data-mode="play"], [data-mode="both"]) .screen-msg { display: none; }
 
 .start { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%, 440px); margin-top: 12px; }
 .start .btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; line-height: 1.2; }
@@ -343,12 +364,30 @@ body {
 .menu h3 { margin: 0 0 6px; font-size: 0.84rem; color: var(--soft); }
 .menu :is(* + h3, div + div, .help) { margin-top: 14px; }
 .menu .devices { margin-top: 0; }
+.menu:not([data-part="share"]) [data-part="share"],
+.menu[data-part="share"] section:not([data-part="share"]),
 .menu[data-part="mic"] section:not([data-part="mic"]),
 .menu[data-part="sound"] section:not([data-part="sound"]),
 .menu[data-part="set"] section:not([data-part="set"]) { display: none; }
 .menu select { width: 100%; }
 .vol { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .vol input { flex: 1; max-width: 170px; height: 38px; accent-color: var(--rose); }
+.surfaces { display: grid; gap: 8px; }
+.surfaces button {
+  display: grid;
+  gap: 1px;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--soft);
+  background: var(--night-3);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+.surfaces button:hover { background: #54223b; }
+.surfaces strong { font-size: 0.95rem; color: var(--text); }
 .devices { display: grid; gap: 2px; }
 .devices button {
   min-height: 42px;
@@ -452,6 +491,20 @@ select {
 .ui-off { cursor: none; }
 .ui-off :is(.dock, .bar, .stats) { opacity: 0; pointer-events: none; }
 @media (max-height: 520px) { .immersive #waitText { display: none; } }
+
+/* ── Nicolômetro aberto com a sala ligada ── */
+.away { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--night); }
+.away button {
+  min-height: calc(46px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 14px 0;
+  font: inherit;
+  font-size: 0.92rem;
+  color: #fff;
+  background: var(--rose-deep);
+  border: 0;
+  cursor: pointer;
+}
+.away iframe { flex: 1; width: 100%; border: 0; }
 
 /* ── Abertura ── */
 .intro { position: fixed; inset: 0; z-index: 60; background: #000; cursor: pointer; transition: opacity 0.65s; }
