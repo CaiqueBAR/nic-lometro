@@ -47,7 +47,7 @@ Em ~1 min o site tá em `https://SEU_USUARIO.github.io/nicolometro/`.
 `cinema.html` é uma sala só para duas pessoas, com login. Dois modos:
 
 - **Transmitir minha tela:** imagem e som vão direto de um navegador pro outro (WebRTC), com voz junto. Só do computador.
-- **Play juntos:** para streamings que bloqueiam a captura (Netflix, Prime, Disney+…). Cada um abre o filme na própria conta e a sala dá a contagem sincronizada.
+- **Netflix, Prime, Disney+ e parecidos:** bloqueiam a captura (a tela sai preta). Cada um abre o filme na própria conta e vocês combinam o play pela voz.
 
 ### Ligar a sala (uma vez só, no [console do Firebase](https://console.firebase.google.com))
 

@@ -6,6 +6,7 @@ import {
   getDatabase, ref, onValue, onChildAdded, push, set, update, remove, get, onDisconnect
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { playIntro, stopIntro } from "./cinema-intro.js?v=1";
 
 /* O Firebase só apresenta um navegador ao outro (nó "cinema").
    Vídeo e voz vão direto entre os dois, criptografados, por WebRTC. */
@@ -19,6 +20,8 @@ const screenEl = $("screen");
 const film = $("film");
 const preview = $("preview");
 const voice = $("voice");
+const otherCam = $("otherCam").querySelector("video");
+const myCam = $("myCam").querySelector("video");
 
 const QUALITY = {
   max:   { height: 1080, fps: 60, bitrate: 14_000_000 },
@@ -26,9 +29,9 @@ const QUALITY = {
   light: { height: 720,  fps: 30, bitrate: 3_000_000 }
 };
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
-const CUE_LEAD = 6000;       // tempo pra contagem chegar nos dois
 const GRACE = 12000;         // queda curta de internet não derruba a sala
 const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
+const canFile = Boolean(preview.captureStream);
 
 /* As duas contas da sala. O e-mail é só um nome de usuário (não existe caixa
    postal). A senha fica no Firebase: nunca escreva ela aqui, o código é público. */
@@ -78,6 +81,16 @@ function openLobby() {
   show("lobby");
 }
 
+function peek(visible) {
+  $("password").type = visible ? "text" : "password";
+  $("peekBtn").textContent = visible ? "Ocultar" : "Mostrar";
+  $("peekBtn").setAttribute("aria-label", visible ? "Ocultar senha" : "Mostrar senha");
+}
+$("peekBtn").addEventListener("click", () => {
+  peek($("password").type === "password");
+  $("password").focus();
+});
+
 for (const btn of document.querySelectorAll("[data-who]")) {
   btn.addEventListener("click", () => {
     const person = PEOPLE[btn.dataset.who];
@@ -85,6 +98,7 @@ for (const btn of document.querySelectorAll("[data-who]")) {
     $("loginTitle").textContent = `Oi, ${person.name}! 💕`;
     $("loginMsg").textContent = "";
     $("password").value = "";
+    peek(false);
     show("login");
     $("password").focus();
   });
@@ -96,6 +110,7 @@ $("loginForm").addEventListener("submit", async (e) => {
   const btn = $("loginForm").querySelector(".primary");
   btn.disabled = true;
   $("loginMsg").textContent = "";
+  peek(false); // volta a esconder, pra o navegador oferecer salvar a senha
   try {
     await signInWithEmailAndPassword(auth, $("account").value, $("password").value);
     $("password").value = "";
@@ -135,7 +150,8 @@ async function join() {
     timers: [],
     audio: new AudioContext(),
     mic: null,               // MediaStream do microfone
-    share: null,             // { stream, video, audio, at }
+    cam: null,               // MediaStream da câmera
+    share: null,             // { kind, name, stream, video, audio, at }
     other: null,             // presença da outra pessoa
     peer: null,
     early: []                // sinais que chegaram antes da presença
@@ -143,13 +159,12 @@ async function join() {
   s.audio.resume();
 
   try {
-    s.mic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    });
-  } catch {
-    toast("Sem microfone: você ouve, mas não é ouvido. Libere no cadeado do navegador.", 9000);
+    s.mic = await openMic();
+  } catch (err) {
+    toast(deviceError(err, "microfone") + " Você ouve, mas não é ouvido.", 12000);
   }
   if (session !== s) return stopTracks(s.mic);
+  setOutput();
 
   // servidores TURN ficam no banco, e não no código, porque têm senha
   const ice = (await get(ref(db, "cinema/config/iceServers"))).val();
@@ -173,11 +188,25 @@ async function join() {
   s.timers.push(setInterval(() => updateStats(s), 2000));
 
   show("room");
+  playIntro(s.audio);
   keepAwake();
   render();
+  layout();
 }
 
 const myPresence = (s) => ref(db, `cinema/presence/${s.uid}`);
+
+// o que a outra pessoa precisa saber sobre mim
+const status = (s) => ({
+  mic: micOn(s),
+  cam: Boolean(s.cam),
+  sharingAt: s.share?.at || null,
+  shareKind: s.share?.kind || null,
+  shareName: s.share?.name || null,
+  shareAudioOnly: Boolean(s.share && !s.share.video),
+  sharePaused: Boolean(s.share?.kind === "file" && preview.paused)
+});
+const publish = (s) => update(myPresence(s), status(s)).catch(() => {});
 
 // refeito a cada reconexão: o Firebase apaga a presença quando a internet cai
 async function announce(s) {
@@ -187,8 +216,7 @@ async function announce(s) {
   await set(myPresence(s), {
     sid: s.sid,
     name: myName,
-    mic: micOn(s),
-    sharingAt: s.share?.at || null
+    ...status(s)
   });
   s.announced = true;
 }
@@ -200,17 +228,17 @@ function leave({ keepPresence = false } = {}) {
   s.offs.forEach((off) => off());
   s.timers.forEach(clearInterval);
   clearTimeout(s.goneTimer);
-  clearInterval(s.cueTimer);
   if (s.peer && !keepPresence) send(s, s.peer, "bye"); // saída de propósito: avisa na hora
   closePeer(s);
-  stopTracks(s.share?.stream);
+  dropShare(s);
   stopTracks(s.mic);
+  stopTracks(s.cam);
+  closeMenu();
+  stopIntro();
   s.audio.close().catch(() => {});
-  preview.srcObject = null;
-  $("countdown").hidden = true;
   $("people").replaceChildren();
   wakeLock?.release().catch(() => {});
-  if (document.fullscreenElement) document.exitFullscreen();
+  setFull(false);
   onDisconnect(myPresence(s)).cancel().catch(() => {});
   if (!keepPresence) remove(myPresence(s)).catch(() => {});
   if (me) openLobby();
@@ -257,6 +285,8 @@ function onPresence(s, all) {
   s.other = { uid, ...all[uid] };
   if (s.peer?.sid !== s.other.sid) openPeer(s);
 
+  if (s.cam) tune(s);
+
   // a transmissão mais nova assume
   if (s.share && s.other.sharingAt > s.share.at) {
     stopShare();
@@ -280,7 +310,7 @@ function otherLeft(s) {
 }
 
 /* ═════════ Conexão direta ═════════
-   Três faixas fixas (voz, vídeo e som do filme) criadas uma vez só.
+   Quatro faixas fixas (voz, vídeo e som do filme, câmera) criadas uma vez só.
    Começar ou parar de transmitir apenas troca o conteúdo da faixa, sem
    renegociar nada. Quem tem o uid menor faz sempre a oferta, então as
    duas pontas nunca se atropelam. */
@@ -314,7 +344,9 @@ function openPeer(s) {
     peer.voice = pc.addTransceiver("audio", { direction: "sendrecv" });
     peer.video = pc.addTransceiver("video", { direction: "sendrecv", streams: [filmStream] });
     peer.sound = pc.addTransceiver("audio", { direction: "sendrecv", streams: [filmStream] });
+    peer.cam = pc.addTransceiver("video", { direction: "sendrecv" });
     preferCodecs(peer.video);
+    preferCodecs(peer.cam);
     enqueue(peer, () => makeOffer(s, peer));
   }
 
@@ -331,6 +363,7 @@ function closePeer(s) {
   s.peer = null;
   film.srcObject = null;
   voice.srcObject = null;
+  otherCam.srcObject = null;
   $("unblockBtn").hidden = true;
 }
 
@@ -353,13 +386,14 @@ function onSignal(s, msg) {
     if (msg.kind === "offer") {
       await pc.setRemoteDescription(data);
       if (!peer.voice) {
-        [peer.voice, peer.video, peer.sound] = pc.getTransceivers();
-        for (const t of [peer.voice, peer.video, peer.sound]) t.direction = "sendrecv";
+        [peer.voice, peer.video, peer.sound, peer.cam] = pc.getTransceivers();
+        for (const t of pc.getTransceivers()) t.direction = "sendrecv";
         const filmStream = new MediaStream();
         // mesmo stream = o navegador do outro lado mantém som e imagem casados
         peer.video.sender.setStreams?.(filmStream);
         peer.sound.sender.setStreams?.(filmStream);
         preferCodecs(peer.video);
+        if (peer.cam) preferCodecs(peer.cam);
       }
       await applyLocal(pc, await pc.createAnswer());
       send(s, peer, "answer", pc.localDescription.toJSON());
@@ -391,6 +425,7 @@ async function ready(s, peer) {
   if (!film.srcObject) {
     film.srcObject = new MediaStream([peer.video.receiver.track, peer.sound.receiver.track]);
     voice.srcObject = new MediaStream([peer.voice.receiver.track]);
+    if (peer.cam) otherCam.srcObject = new MediaStream([peer.cam.receiver.track]);
     // uma folguinha no filme evita engasgo; a voz fica sem folga nenhuma
     for (const t of [peer.video, peer.sound]) {
       if ("jitterBufferTarget" in t.receiver) t.receiver.jitterBufferTarget = 150;
@@ -398,6 +433,7 @@ async function ready(s, peer) {
     playAll();
   }
   await peer.voice.sender.replaceTrack(s.mic?.getAudioTracks()[0] || null);
+  await peer.cam?.sender.replaceTrack(s.cam?.getVideoTracks()[0] || null);
   await loadShare(s);
 }
 
@@ -459,35 +495,71 @@ async function setEncoding(sender, values, extra = {}) {
   await sender.setParameters(p).catch((err) => console.warn("qualidade:", err.message));
 }
 
-async function tune(s) {
+// um ajuste por vez: dois ao mesmo tempo se anulam
+function tune(s) {
   const peer = s.peer;
   if (!peer?.voice) return;
+  return (peer.tuning = (peer.tuning || Promise.resolve()).then(() => applyQuality(s, peer)).catch(() => {}));
+}
+async function applyQuality(s, peer) {
+  if (s.peer !== peer) return;
   await setEncoding(peer.voice.sender, { maxBitrate: 64_000, priority: "high" });
+  // com filme na tela a câmera vira miniatura: a internet fica pro filme
+  const film = s.share || s.other?.sharingAt;
+  if (s.cam && peer.cam) await setEncoding(peer.cam.sender, { maxBitrate: film ? 500_000 : 2_500_000 });
   if (!s.share) return;
-  const q = QUALITY[$("quality").value];
-  const height = s.share.video.getSettings().height || q.height;
-  await setEncoding(peer.video.sender, {
-    maxBitrate: q.bitrate,
-    maxFramerate: q.fps,
-    scaleResolutionDownBy: Math.max(1, height / q.height)
-  }, { degradationPreference: "maintain-framerate" });
+  if (s.share.video) {
+    const q = QUALITY[$("quality").value];
+    const height = s.share.video.getSettings().height || preview.videoHeight || q.height;
+    await setEncoding(peer.video.sender, {
+      maxBitrate: q.bitrate,
+      maxFramerate: q.fps,
+      scaleResolutionDownBy: Math.max(1, height / q.height)
+    }, { degradationPreference: "maintain-framerate" });
+  }
   if (s.share.audio) await setEncoding(peer.sound.sender, { maxBitrate: 256_000 });
 }
 
 /* ═════════ Transmitir ═════════ */
 
-$("shareBtn").addEventListener("click", () => (session?.share ? stopShare() : startShare()));
+const ACTIONS = {
+  screen: () => (session?.share?.kind === "screen" ? stopShare() : shareScreen()),
+  file: () => (session?.share?.kind === "file" ? stopShare() : $("fileInput").click()),
+  cam: () => toggleCam()
+};
+for (const btn of document.querySelectorAll("[data-do]")) {
+  btn.addEventListener("click", () => session && ACTIONS[btn.dataset.do]());
+}
 
-async function startShare() {
-  const s = session;
-  if (!s) return;
+const BLOCKED = "Este navegador bloqueou o compartilhamento de tela. Abra a sala no Chrome ou no Edge do computador.";
+
+// o motivo fica escrito na tela até a próxima tentativa, e não só num aviso que some
+function shareFailed(s, reason) {
+  if (session !== s) return;
+  s.problem = reason;
+  if (s.share || s.other?.sharingAt || s.cam || s.other?.cam) toast(reason, 12000);
+  render();
+}
+
+let choosing = false;        // a janela de escolha já está aberta
+let skipSound = false;       // o som do computador falhou na última tentativa
+async function shareScreen() {
+  if (choosing) return;
+  choosing = true;
+  try { await chooseScreen(session); } finally { choosing = false; }
+}
+
+async function chooseScreen(s) {
+  if (!canShare) return shareFailed(s, "Transmitir a tela só funciona no computador, pelo Chrome ou Edge.");
+  s.problem = null;
   const q = QUALITY[$("quality").value];
+  const asked = performance.now();
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: q.fps } },
       // sem os filtros de chamada, que estragam música e trilha
-      audio: {
+      audio: skipSound ? false : {
         echoCancellation: false, noiseSuppression: false, autoGainControl: false,
         channelCount: 2, restrictOwnAudio: true
       },
@@ -496,36 +568,108 @@ async function startShare() {
       selfBrowserSurface: "exclude"
     });
   } catch (err) {
-    if (err.name !== "NotAllowedError") toast("Não deu pra transmitir: " + err.message);
+    const denied = err.name === "NotAllowedError";
+    if (denied && /system/i.test(err.message)) {
+      shareFailed(s, "O computador bloqueou a captura de tela. Libere nas configurações de privacidade do sistema.");
+    } else if (denied && performance.now() - asked > 700) {
+      shareFailed(s, "Nada foi compartilhado. Clique de novo, escolha uma guia ou janela e confirme.");
+    } else if (denied || err.name === "NotSupportedError") {
+      shareFailed(s, BLOCKED); // recusa instantânea: a janela de escolha nem abriu
+    } else if (err.name === "NotReadableError" && !skipSound) {
+      skipSound = true;
+      shareFailed(s, "O computador não liberou o som dessa tela. Clique de novo: vai sem som, ou escolha uma guia do navegador.");
+    } else {
+      shareFailed(s, "Não deu pra transmitir (" + err.message + "). Tente de novo.");
+    }
     return;
   }
   if (session !== s) return stopTracks(stream);
+  skipSound = false;
 
-  const video = stream.getVideoTracks()[0];
-  const audio = stream.getAudioTracks()[0] || null;
-  video.contentHint = "motion";
-  if (audio) audio.contentHint = "music";
-  video.addEventListener("ended", () => { if (s.share?.video === video) stopShare(); });
-
-  s.share = { stream, video, audio, at: serverNow() };
-  preview.srcObject = new MediaStream([video]);
-  preview.play().catch(() => {});
-  screenEl.classList.toggle("mirror", video.getSettings().displaySurface === "monitor");
-  await loadShare(s);
-  update(myPresence(s), { sharingAt: s.share?.at || null });
-  if (!audio) toast("Veio sem som. Pare, transmita de novo e marque a opção de compartilhar o áudio.", 10000);
+  await beginShare(s, "screen", null, stream, () => {
+    preview.muted = true;
+    preview.srcObject = new MediaStream(stream.getVideoTracks());
+    preview.play().catch(() => {});
+  });
+  screenEl.classList.toggle("mirror", s.share?.video.getSettings().displaySurface === "monitor");
+  if (!s.share?.audio) toast("Veio sem som. Pare, compartilhe de novo e marque a opção de compartilhar o áudio.", 10000);
   watchForBlack(s, s.share);
+}
+
+/* Vídeo ou música do computador: toca aqui e transmite o que está tocando */
+$("fileInput").addEventListener("change", async () => {
+  const s = session;
+  const file = $("fileInput").files[0];
+  $("fileInput").value = "";
+  if (!s || !file) return;
+  s.problem = null;
+
+  dropShare(s);
+  const url = URL.createObjectURL(file);
+  preview.src = url;
+  preview.muted = false;
+  preview.volume = Number($("filmVol").value);
+  try {
+    await preview.play();
+  } catch {
+    if (session !== s) return;
+    stopShare();
+    URL.revokeObjectURL(url);
+    return shareFailed(s, "Esse arquivo não abre no navegador. Tente em MP4 (H.264) ou WebM.");
+  }
+  if (session !== s) return;
+  await beginShare(s, "file", file.name.replace(/\.[^.]+$/, "").slice(0, 80), preview.captureStream());
+  if (s.share) s.share.url = url;
+});
+
+async function beginShare(s, kind, name, stream, setup) {
+  if (setup) {
+    dropShare(s);
+    setup();
+  }
+  const video = stream.getVideoTracks()[0] || null;
+  const audio = stream.getAudioTracks()[0] || null;
+  if (video) video.contentHint = "motion";
+  if (audio) audio.contentHint = "music";
+  s.share = { kind, name, stream, video, audio, at: serverNow() };
+  if (kind === "screen") {
+    video.addEventListener("ended", () => { if (s.share?.video === video) stopShare(); });
+  } else {
+    // quando o vídeo acaba e recomeça, o navegador cria faixas novas
+    stream.addEventListener("addtrack", () => {
+      if (s.share?.stream !== stream) return;
+      const live = (list) => list.findLast((t) => t.readyState === "live") || null;
+      s.share.video = live(stream.getVideoTracks());
+      s.share.audio = live(stream.getAudioTracks());
+      loadShare(s);
+    });
+  }
+  publish(s);
   render();
+  await loadShare(s);
+}
+
+function dropShare(s) {
+  const url = s.share?.url;
+  stopTracks(s.share?.stream);
+  s.share = null;
+  preview.pause();
+  preview.muted = true;
+  preview.srcObject = null;
+  if (preview.hasAttribute("src")) {
+    preview.removeAttribute("src");
+    preview.load();
+  }
+  if (url) URL.revokeObjectURL(url);
+  screenEl.classList.remove("mirror");
 }
 
 function stopShare() {
   const s = session;
-  if (!s?.share) return;
-  stopTracks(s.share.stream);
-  s.share = null;
-  preview.srcObject = null;
+  if (!s) return;
+  dropShare(s);
   loadShare(s);
-  update(myPresence(s), { sharingAt: null });
+  publish(s);
   render();
 }
 
@@ -533,15 +677,20 @@ function stopShare() {
 async function loadShare(s) {
   const peer = s.peer;
   if (!peer?.video) return;
-  await peer.video.sender.replaceTrack(s.share?.video || null);
-  await peer.sound.sender.replaceTrack(s.share?.audio || null);
-  await tune(s);
+  try {
+    await peer.video.sender.replaceTrack(s.share?.video || null);
+    await peer.sound.sender.replaceTrack(s.share?.audio || null);
+    await tune(s);
+  } catch (err) {
+    // conexão caindo no meio da troca: ready() carrega tudo de novo quando voltar
+    console.warn("faixa não trocada:", err.message);
+  }
 }
 
 $("quality").addEventListener("change", async () => {
   const s = session;
-  if (!s?.share) return;
-  await s.share.video.applyConstraints({ frameRate: { ideal: QUALITY[$("quality").value].fps } }).catch(() => {});
+  if (!s?.share?.video) return;
+  if (s.share.kind === "screen") await s.share.video.applyConstraints({ frameRate: { ideal: QUALITY[$("quality").value].fps } }).catch(() => {});
   tune(s);
 });
 
@@ -561,92 +710,279 @@ function watchForBlack(s, share) {
     for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 40) lit++;
     black = lit < 12 ? black + 1 : 0;
     if (black === 5) {
-      toast("Tela preta? Esse streaming bloqueia a captura. Abram cada um na própria conta e usem o Play juntos.", 12000);
+      toast("Tela preta? Esse streaming bloqueia a captura. Abram cada um na própria conta e combinem o play pela voz.", 12000);
       clearInterval(timer);
     }
   }, 2000);
   s.timers.push(timer);
 }
 
-/* ═════════ Play juntos ═════════
-   Os dois recebem a mesma hora marcada, no relógio do servidor. Os bipes
-   são agendados no áudio, então tocam certos com a aba em segundo plano. */
+/* ═════════ Play e pausa do vídeo do computador ═════════
+   Qualquer um dos dois aperta; quem está transmitindo obedece. */
 
-const cue = (kind) => session && set(ref(db, "cinema/cue"), {
-  kind, by: myName, at: serverNow() + (kind === "play" ? CUE_LEAD : 0), id: crypto.randomUUID()
-}).catch(() => toast("Não deu pra avisar. Tenta de novo."));
-$("playBtn").addEventListener("click", () => cue("play"));
-$("pauseBtn").addEventListener("click", () => cue("pause"));
+const fmt = (t) => {
+  const n = Math.floor(t || 0);
+  const mmss = `${String(Math.floor(n / 60) % 60).padStart(n >= 3600 ? 2 : 1, "0")}:${String(n % 60).padStart(2, "0")}`;
+  return n >= 3600 ? `${Math.floor(n / 3600)}:${mmss}` : mmss;
+};
 
-function beep(s, delay, freq, length) {
-  const { audio } = s;
-  const t = audio.currentTime + Math.max(0, delay);
-  const osc = audio.createOscillator();
-  const gain = audio.createGain();
-  osc.frequency.value = freq;
-  gain.gain.setValueAtTime(0, t);
-  gain.gain.linearRampToValueAtTime(0.35, t + 0.01);
-  gain.gain.setValueAtTime(0.35, t + length - 0.03);
-  gain.gain.linearRampToValueAtTime(0, t + length);
-  osc.connect(gain).connect(audio.destination);
-  osc.start(t);
-  osc.stop(t + length);
-  (s.beeps ||= []).push(osc);
-}
+$("playBtn").addEventListener("click", () => {
+  const s = session;
+  if (s?.share?.kind === "file") return preview.paused ? preview.play().catch(() => {}) : preview.pause();
+  set(ref(db, "cinema/cue"), {
+    kind: s?.other?.sharePaused ? "play" : "pause", at: serverNow(), id: crypto.randomUUID()
+  }).catch(() => toast("Não deu pra avisar. Tenta de novo."));
+});
 
 function onCue(s, c) {
   if (session !== s || !c || c.id === s.cueId) return;
   s.cueId = c.id;
-  const left = c.at - serverNow();
-  if (left < -4000) return; // contagem velha, de antes de entrar
-  clearInterval(s.cueTimer);
-  s.beeps?.splice(0).forEach((o) => { try { o.stop(); } catch { /* já parou */ } });
-  const box = $("countdown");
-
-  if (c.kind === "pause") {
-    beep(s, 0, 440, 0.18);
-    beep(s, 0.26, 330, 0.3);
-    box.hidden = true;
-    toast(`⏸ ${c.by} pediu pausa`, 6000);
-    return;
-  }
-
-  for (const n of [3, 2, 1]) if (left > n * 1000) beep(s, (left - n * 1000) / 1000, 660, 0.12);
-  beep(s, left / 1000, 990, 0.6);
-  const tick = () => {
-    const ms = c.at - serverNow();
-    box.hidden = ms < -1200;
-    box.textContent = ms > 0 ? Math.ceil(ms / 1000) : "PLAY!";
-    if (box.hidden) clearInterval(s.cueTimer);
-  };
-  tick();
-  s.cueTimer = setInterval(tick, 100);
+  if (s.share?.kind !== "file" || serverNow() - c.at > 5000) return; // pedido velho
+  if (c.kind === "pause") preview.pause();
+  else preview.play().catch(() => {});
 }
+
+for (const type of ["play", "pause"]) {
+  preview.addEventListener(type, () => {
+    if (session?.share?.kind !== "file") return;
+    publish(session);
+    render();
+  });
+}
+
+const seek = $("seek");
+let seeking = false;
+preview.addEventListener("timeupdate", () => {
+  if (session?.share?.kind !== "file") return;
+  // gravações feitas no navegador não dizem a duração
+  const total = Number.isFinite(preview.duration) ? preview.duration : 0;
+  seek.max = total || 1;
+  seek.disabled = !total;
+  if (!seeking) seek.value = preview.currentTime;
+  $("time").textContent = total ? `${fmt(preview.currentTime)} / ${fmt(total)}` : fmt(preview.currentTime);
+});
+seek.addEventListener("input", () => {
+  seeking = true;
+  $("time").textContent = `${fmt(Number(seek.value))} / ${fmt(preview.duration)}`;
+});
+seek.addEventListener("change", () => {
+  seeking = false;
+  preview.currentTime = Number(seek.value);
+});
 
 /* ═════════ Controles ═════════ */
 
+function deviceError(err, what) {
+  if (err.name === "NotFoundError" || err.name === "OverconstrainedError") return `Não achei nenhum aparelho de ${what}.`;
+  if (err.name === "NotReadableError") return `Outro programa está usando o aparelho de ${what}.`;
+  return `O navegador bloqueou o ${what === "câmera" ? "acesso à câmera" : what}: libere no cadeado ao lado do endereço, ou abra no Chrome ou Edge.`;
+}
+const saved = (key) => localStorage.getItem(key);
+const pick = (key) => (saved(key) ? { deviceId: { ideal: saved(key) } } : {});
+
+const openMic = () => navigator.mediaDevices.getUserMedia({
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...pick("audioinput") }
+});
 const micOn = (s) => Boolean(s.mic?.getAudioTracks()[0]?.enabled);
+
+async function useMic(on) {
+  const s = session;
+  let mic;
+  try {
+    mic = await openMic();
+  } catch (err) {
+    return toast(deviceError(err, "microfone"), 9000);
+  }
+  if (session !== s) return stopTracks(mic);
+  stopTracks(s.mic);
+  s.mic = mic;
+  mic.getAudioTracks()[0].enabled = on;
+  await s.peer?.voice?.sender.replaceTrack(mic.getAudioTracks()[0]);
+  tune(s);
+  publish(s);
+  render();
+}
+
 $("micBtn").addEventListener("click", () => {
   const track = session?.mic?.getAudioTracks()[0];
-  if (!track) return toast("O microfone não foi liberado. Libere no cadeado do navegador e entre de novo.");
+  if (!track) return useMic(true); // liberou a permissão depois de entrar
   track.enabled = !track.enabled;
-  update(myPresence(session), { mic: track.enabled });
+  publish(session);
   render();
 });
 
-$("fullBtn").addEventListener("click", () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (screenEl.requestFullscreen) screenEl.requestFullscreen().catch(() => {});
-  else film.webkitEnterFullscreen?.(); // iPhone
+// "fone": para de ouvir tudo, sem sair da sala
+let deaf = false;
+$("deafBtn").addEventListener("click", () => {
+  deaf = !deaf;
+  film.muted = voice.muted = deaf;
+  render();
+});
+
+async function toggleCam(reopen = false) {
+  const s = session;
+  if (s.cam) {
+    stopTracks(s.cam);
+    s.cam = null;
+  }
+  if (reopen || !$("camBtn").classList.contains("on")) {
+    let cam;
+    try {
+      cam = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, ...pick("videoinput") }
+      });
+    } catch (err) {
+      toast(deviceError(err, "câmera"), 9000);
+    }
+    if (session !== s) return stopTracks(cam);
+    stopTracks(s.cam);
+    s.cam = cam || null;
+  }
+  const track = s.cam?.getVideoTracks()[0] || null;
+  track?.addEventListener("ended", () => { if (s.cam?.getVideoTracks()[0] === track) toggleCam(); });
+  myCam.srcObject = s.cam;
+  await s.peer?.cam?.sender.replaceTrack(track);
+  tune(s);
+  publish(s);
+  render();
+}
+
+/* Menu único: no computador abre só a parte pedida, no celular abre inteiro */
+const menu = $("menu");
+const phone = matchMedia("(max-width: 640px), (max-height: 520px) and (orientation: landscape)");
+const menuButtons = document.querySelectorAll("[data-menu]");
+
+function closeMenu() {
+  menu.hidden = true;
+  for (const b of menuButtons) b.setAttribute("aria-expanded", "false");
+}
+for (const btn of menuButtons) {
+  btn.setAttribute("aria-expanded", "false");
+  btn.addEventListener("click", () => {
+    const wasOpen = btn.getAttribute("aria-expanded") === "true";
+    closeMenu();
+    if (wasOpen) return;
+    btn.setAttribute("aria-expanded", "true");
+    menu.dataset.part = phone.matches ? "all" : btn.dataset.menu;
+    menu.hidden = false;
+    // centraliza no botão, sem sair da barra
+    const dock = $("dock").getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    const left = b.left + b.width / 2 - dock.left - menu.offsetWidth / 2;
+    menu.style.left = `${Math.max(0, Math.min(left, dock.width - menu.offsetWidth))}px`;
+    listDevices();
+  });
+}
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#menu, [data-menu]")) closeMenu(); });
+phone.addEventListener("change", closeMenu);
+
+const DEVICE_NAMES = { audioinput: "Microfone", audiooutput: "Saída de som", videoinput: "Câmera" };
+const canPickOutput = "setSinkId" in HTMLMediaElement.prototype;
+$("outputs").hidden = !canPickOutput;
+
+async function listDevices() {
+  const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  for (const box of document.querySelectorAll(".devices")) {
+    const { kind } = box.dataset;
+    const list = all.filter((d) => d.kind === kind && d.deviceId);
+    const chosen = list.some((d) => d.deviceId === saved(kind)) ? saved(kind) : list[0]?.deviceId;
+    box.replaceChildren(...list.map((d, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = d.label || `${DEVICE_NAMES[kind]} ${i + 1}`;
+      b.setAttribute("aria-pressed", String(d.deviceId === chosen));
+      b.addEventListener("click", () => chooseDevice(kind, d.deviceId));
+      return b;
+    }));
+    if (!list.length) {
+      const p = document.createElement("p");
+      p.textContent = "Nenhum aparelho liberado ainda.";
+      box.append(p);
+    }
+  }
+}
+navigator.mediaDevices?.addEventListener?.("devicechange", () => session && listDevices());
+
+async function chooseDevice(kind, id) {
+  localStorage.setItem(kind, id);
+  if (!session) return;
+  if (kind === "audioinput") await useMic(session.mic ? micOn(session) : true);
+  if (kind === "videoinput" && session.cam) await toggleCam(true);
+  if (kind === "audiooutput") await setOutput();
+  listDevices();
+}
+
+async function setOutput() {
+  const id = saved("audiooutput");
+  if (!canPickOutput || !id) return;
+  const targets = [film, voice, preview, session?.audio].filter((t) => t?.setSinkId);
+  const results = await Promise.allSettled(targets.map((t) => t.setSinkId(id)));
+  if (results.some((x) => x.status === "rejected")) toast("Não consegui usar essa saída de som. Confere se ela está conectada.");
+}
+
+/* Tela cheia: o layout é nosso (vale até no iPhone, que não deixa um site usar a
+   tela cheia de verdade) e, onde dá, a do navegador entra junto. */
+const lying = matchMedia("(max-height: 520px) and (orientation: landscape)");
+let full = false;
+
+function setFull(on) {
+  full = on;
+  layout();
+  if (on) {
+    const root = document.documentElement;
+    const native = root.requestFullscreen ? root.requestFullscreen({ navigationUI: "hide" }) : null;
+    // celular: já deita a tela junto
+    native?.then(() => phone.matches && screen.orientation?.lock?.("landscape")).catch(() => {});
+  } else if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+function layout() {
+  document.body.classList.toggle("immersive", Boolean(session) && (full || lying.matches));
+  const label = full ? "Sair da tela cheia" : "Tela cheia";
+  $("fullBtn").title = label;
+  $("fullBtn").setAttribute("aria-label", label);
+  wake();
+}
+$("fullBtn").addEventListener("click", () => setFull(!full));
+screenEl.addEventListener("dblclick", (e) => { if (!e.target.closest("button, input")) setFull(!full); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && full) setFull(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!menu.hidden) closeMenu();
+  else if (full) setFull(false);
+});
+lying.addEventListener("change", layout);
+
+// os controles somem depois de um tempinho e voltam com um toque
+let sleepTimer;
+function wake() {
+  document.body.classList.remove("ui-off");
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(sleep, 3500);
+}
+function sleep() {
+  const { mode } = screenEl.dataset;
+  const watching = mode === "watch" || (mode === "play" && !preview.paused) || screenEl.classList.contains("has-cam");
+  if (document.body.classList.contains("immersive") && menu.hidden && watching) document.body.classList.add("ui-off");
+}
+document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") wake(); });
+document.addEventListener("focusin", wake);
+document.addEventListener("keydown", wake);
+document.addEventListener("pointerdown", (e) => {
+  const hidden = document.body.classList.contains("ui-off");
+  if (e.pointerType !== "mouse" && !hidden && e.target.closest("#screen") && !e.target.closest("button, input")) sleep();
+  else wake();
 });
 
 for (const [id, el] of [["filmVol", film], ["voiceVol", voice]]) {
   const input = $(id);
-  const saved = Number(localStorage.getItem(id) ?? 1);
-  input.value = saved;
-  el.volume = saved;
+  const level = Number(localStorage.getItem(id) ?? 1);
+  input.value = level;
+  el.volume = level;
   input.addEventListener("input", () => {
     el.volume = Number(input.value);
+    if (el === film) preview.volume = el.volume; // arquivo tocando deste lado
     localStorage.setItem(id, input.value);
   });
 }
@@ -658,6 +994,7 @@ film.volume = Number($("filmVol").value);
 // alguns navegadores só soltam o som depois de um toque
 function playAll() {
   $("unblockBtn").hidden = true;
+  otherCam.play().catch(() => {});
   for (const el of [film, voice]) {
     el.play().catch((err) => {
       if (err.name === "NotAllowedError") $("unblockBtn").hidden = false;
@@ -682,31 +1019,62 @@ function render() {
   const up = s.peer?.pc.connectionState === "connected";
   const watching = Boolean(other?.sharingAt && up && !s.share);
 
-  screenEl.dataset.mode = watching ? "watch" : s.share ? "share" : "idle";
+  const { share } = s;
+  const music = watching && other.shareKind === "file" && other.shareAudioOnly;
+  const file = share?.kind === "file";
+
+  screenEl.dataset.mode = watching && !music ? "watch" : file ? "play" : share ? "share" : music ? "share" : "idle";
   if (watching && film.paused) playAll();
 
+  const otherCamOn = Boolean(up && other?.cam);
+  $("otherCam").hidden = !otherCamOn;
+  $("otherCam").querySelector("figcaption").textContent = other?.name || "";
+  $("myCam").hidden = !s.cam;
+  screenEl.classList.toggle("has-cam", otherCamOn || Boolean(s.cam));
+
   $("people").replaceChildren(
-    person(myName, true, micOn(s), s.share),
+    person(myName, true, micOn(s), share),
     ...(other ? [person(other.name, up, other.mic, other.sharingAt)] : [])
   );
 
   const [title, text] =
-    !other ? ["Esperando seu amor chegar 💕", "É só a outra pessoa entrar com a conta dela."]
-    : s.share ? ["Você está transmitindo", `${up ? `${other.name} está vendo sua tela.` : "Conectando…"} O filme continua na outra aba.`]
+    share ? ["Você está transmitindo", !other ? "Quando a outra pessoa entrar, ela já vê." : up ? `${other.name} está vendo sua tela.` : "Conectando…"]
+    : music ? [`🎵 ${other.shareName || "Música"}`, `${other.name} está tocando.`]
+    : !other ? ["Esperando seu amor chegar 💕", "É só a outra pessoa entrar com a conta dela."]
     : !up ? [`Conectando com ${other.name}…`, ""]
-    : ["Tudo pronto 🍿", canShare
-      ? "Transmita sua tela, ou abram o streaming cada um na sua conta e usem o Play juntos."
-      : "Você assiste por aqui. Pra transmitir, entre pelo computador."];
+    : ["Ninguém está transmitindo ainda", canShare ? "Escolha o que vocês vão ver." : "Quem estiver no computador transmite, e aparece aqui."];
   $("waitTitle").textContent = title;
-  $("waitText").textContent = text;
+  $("waitText").textContent = (!share && !music && s.problem) || text;
+  $("waitText").classList.toggle("problem", Boolean(!share && !music && s.problem));
+  $("start").hidden = Boolean(share || music);
 
-  $("shareBtn").textContent = s.share ? "Parar de transmitir" : other?.sharingAt ? "Assumir a transmissão" : "Transmitir minha tela";
-  $("shareBtn").disabled = !canShare;
-  $("shareBtn").title = canShare ? "" : "Só funciona no computador";
-  $("quality").hidden = !canShare;
-  $("micBtn").setAttribute("aria-pressed", String(micOn(s)));
-  $("micBtn").textContent = micOn(s) ? "🎙 Microfone" : "🔇 Sem som";
-  if (!s.share && !other?.sharingAt) $("stats").textContent = "";
+  tool("micBtn", micOn(s) ? "" : "off", micOn(s) ? "Desligar microfone" : "Ligar microfone");
+  tool("deafBtn", deaf ? "off" : "", deaf ? "Voltar a ouvir" : "Parar de ouvir");
+  tool("shareBtn", share?.kind === "screen" ? "on" : "", share?.kind === "screen" ? "Parar de transmitir" : "Compartilhar tela");
+  tool("camBtn", s.cam ? "on" : "", s.cam ? "Desligar câmera" : "Ligar câmera");
+  tool("fileBtn", file ? "on" : "", file ? "Parar o vídeo" : "Vídeo do computador");
+  const theirFile = watching && other.shareKind === "file";
+  const paused = file ? preview.paused : other?.sharePaused;
+  $("playBtn").hidden = !file && !theirFile;
+  $("playBtn").querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
+  $("playBtn").setAttribute("aria-label", paused ? "Continuar para os dois" : "Pausar para os dois");
+  seek.hidden = $("time").hidden = !file;
+  if (!share && !other?.sharingAt) $("stats").textContent = "";
+}
+
+// aparelho que não transmite não mostra botão que não funciona
+for (const [what, can] of [["screen", canShare], ["file", canFile]]) {
+  for (const btn of document.querySelectorAll(`[data-do="${what}"]`)) btn.hidden = !can;
+}
+if (!canShare || !canFile) for (const btn of $("start").children) btn.classList.add("wide");
+$("qualityBox").hidden = !canShare && !canFile;
+
+function tool(id, state, label) {
+  const el = $(id);
+  el.classList.toggle("on", state === "on");
+  el.classList.toggle("off", state === "off");
+  el.title = label;
+  el.setAttribute("aria-label", label);
 }
 
 const LIMITS = {
@@ -719,7 +1087,8 @@ async function updateStats(s) {
   if (session !== s || peer?.pc.connectionState !== "connected") return;
   const sending = Boolean(s.share);
   if (!sending && !s.other?.sharingAt) return;
-  const stats = [...(await peer.pc.getStats()).values()];
+  // só a faixa do filme: a câmera também é vídeo
+  const stats = [...(await (sending ? peer.video.sender : peer.video.receiver).getStats()).values()];
   const v = stats.find((r) => r.kind === "video" && r.type === (sending ? "outbound-rtp" : "inbound-rtp"));
   if (!v?.frameHeight) return;
   const bytes = sending ? v.bytesSent : v.bytesReceived;
@@ -731,7 +1100,9 @@ async function updateStats(s) {
     const mbps = Math.max(0, (bytes - last.bytes) * 8 / (v.timestamp - last.t) / 1000);
     parts.push(`${mbps.toFixed(1).replace(".", ",")} Mb/s`);
   }
-  if (pair?.currentRoundTripTime != null) parts.push(`${Math.round(pair.currentRoundTripTime * 1000)} ms de ida e volta`);
-  if (sending && LIMITS[v.qualityLimitationReason]) parts.push(LIMITS[v.qualityLimitationReason]);
+  if (pair?.currentRoundTripTime != null) parts.push(`${Math.round(pair.currentRoundTripTime * 1000)} ms`);
+  // no comecinho a qualidade ainda está subindo: só avisa se continuar
+  peer.limited = sending && LIMITS[v.qualityLimitationReason] ? (peer.limited || 0) + 1 : 0;
+  if (peer.limited > 6) parts.push(LIMITS[v.qualityLimitationReason]);
   if (session === s) $("stats").textContent = parts.join(" · ");
 }
