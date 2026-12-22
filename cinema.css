@@ -115,6 +115,7 @@ body {
 }
 .peek:hover { color: var(--text); }
 #logoutBtn { margin-top: -10px; font-size: 0.82rem; font-weight: 600; }
+.panel .tip { padding: 10px 12px; border-radius: 14px; font-size: 0.9rem; color: var(--text); background: var(--night-3); }
 .panel .form-msg { font-size: 0.9rem; color: var(--blush); }
 .form-msg:empty { display: none; }
 
@@ -211,8 +212,8 @@ body {
 .screen-msg .big { font-size: clamp(1.1rem, 3.4vw, 1.6rem); font-weight: 700; color: var(--text); }
 .screen:is([data-mode="watch"], [data-mode="play"], [data-mode="both"]) .screen-msg { display: none; }
 
-.start { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%, 440px); margin-top: 12px; }
-.start .btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; line-height: 1.2; }
+.start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); justify-self: center; gap: 10px; width: min(100%, 440px); margin-top: 12px; }
+.start .btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0 8px; line-height: 1.2; }
 .start .primary { grid-column: 1 / -1; min-height: 52px; font-size: 1.08rem; }
 
 /* câmeras: grandes quando não há filme, no cantinho quando há */

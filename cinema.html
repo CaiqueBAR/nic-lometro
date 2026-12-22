@@ -9,16 +9,19 @@
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <meta name="theme-color" content="#1c0a13" />
-  <link rel="manifest" href="cinema.webmanifest" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- iPhone corta o microfone de site instalado quando troca de app: lá ele abre no Safari -->
+  <script>
+    if (!/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "cinema.webmanifest" }));
+    }
+  </script>
   <meta name="apple-mobile-web-app-title" content="Cinema" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@400;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="cinema.css?v=7" />
+  <link rel="stylesheet" href="cinema.css?v=8" />
 </head>
 
 <body data-view="loading">
@@ -77,6 +80,7 @@
   <section class="panel" data-show="lobby">
     <h2 id="hello">Oi! 💕</h2>
     <p>Coloque o fone de ouvido. Sem ele, o som do filme volta pelo microfone e vira eco.</p>
+    <p class="tip" id="browserTip" hidden></p>
     <p class="form-msg" id="lobbyMsg" role="status"></p>
     <button class="btn primary" type="button" id="joinBtn">Entrar na sala</button>
     <button class="btn link" type="button" id="changeBtn">Trocar de pessoa</button>
@@ -247,7 +251,7 @@
     <button type="button">Pular</button>
   </div>
 
-  <script type="module" src="cinema.js?v=7"></script>
+  <script type="module" src="cinema.js?v=8"></script>
 </body>
 
 </html>

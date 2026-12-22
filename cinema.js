@@ -3,7 +3,7 @@ import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
-  getDatabase, ref, onValue, onChildAdded, push, set, update, remove, get, onDisconnect
+  getDatabase, ref, onValue, onChildAdded, push, set, remove, get, onDisconnect
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { playIntro, stopIntro } from "./cinema-intro.js?v=1";
@@ -42,6 +42,8 @@ const QUALITY = {
 };
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
 const GRACE = 12000;         // queda curta de internet não derruba a sala
+const AWAY_GRACE = 90000;    // quem foi para outro app tem mais tempo para voltar
+const onPhone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
 const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
 const canFile = Boolean(preview.captureStream);
 
@@ -196,6 +198,7 @@ async function join() {
     early: []                // sinais que chegaram antes da presença
   };
   s.audio.resume();
+  startKeepAlive(); // no toque de entrar, quando o navegador libera som
 
   try {
     s.mic = await openMic();
@@ -203,6 +206,7 @@ async function join() {
     toast(deviceError(err, "microfone") + " Você ouve, mas não é ouvido.", 12000);
   }
   if (session !== s) return stopTracks(s.mic);
+  audioMode(s.mic ? "play-and-record" : "playback");
   setOutput();
 
   // servidores TURN ficam no banco, e não no código, porque têm senha
@@ -247,24 +251,24 @@ const myPresence = (s) => ref(db, `cinema/presence/${s.uid}`);
 const status = (s) => ({
   mic: micOn(s),
   cam: Boolean(s.cam),
+  away: onPhone && document.hidden,
   sharingAt: s.share?.at || null,
   shareKind: s.share?.kind || null,
   shareName: s.share?.name || null,
   shareAudioOnly: Boolean(s.share && !s.share.video),
   sharePaused: Boolean(s.share?.kind === "file" && preview.paused)
 });
-const publish = (s) => update(myPresence(s), status(s)).catch(() => {});
+// sempre completa: se a internet caiu e apagou a presença, gravar só uma parte
+// faria o outro lado achar que é outra pessoa e derrubar a ligação
+const presence = (s) => ({ sid: s.sid, name: myName, ...status(s) });
+const publish = (s) => set(myPresence(s), presence(s)).catch(() => {});
 
 // refeito a cada reconexão: o Firebase apaga a presença quando a internet cai
 async function announce(s) {
   if (session !== s) return;
   await onDisconnect(myPresence(s)).remove();
   if (session !== s) return;
-  await set(myPresence(s), {
-    sid: s.sid,
-    name: myName,
-    ...status(s)
-  });
+  await set(myPresence(s), presence(s));
   s.announced = true;
 }
 
@@ -280,6 +284,8 @@ function leave({ keepPresence = false } = {}) {
   dropShare(s);
   stopTracks(s.mic);
   stopTracks(s.cam);
+  keepAlive.pause();
+  audioMode("auto");
   closeMenu();
   stopIntro();
   stopSocial();
@@ -308,8 +314,49 @@ async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* sem suporte */ }
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && session) comeBack(session);
+  if (!session) return;
+  if (onPhone) publish(session);
+  if (!document.hidden) comeBack(session);
 });
+document.addEventListener("resume", () => session && comeBack(session)); // Android descongelou a página
+
+/* Som quase mudo em repetição: para o celular, a sala vira um tocador de música, e
+   ele deixa o navegador trabalhando em segundo plano. Só a ligação não conta como tal. */
+const keepAlive = new Audio();
+keepAlive.loop = true;
+function startKeepAlive() {
+  if (!keepAlive.src) {
+    const rate = 8000;
+    const samples = rate * 12; // curto demais não vale como mídia para o sistema
+    const wav = new DataView(new ArrayBuffer(44 + samples * 2));
+    const text = (at, t) => [...t].forEach((ch, i) => wav.setUint8(at + i, ch.charCodeAt(0)));
+    text(0, "RIFF"); wav.setUint32(4, 36 + samples * 2, true); text(8, "WAVEfmt ");
+    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+    wav.setUint32(24, rate, true); wav.setUint32(28, rate * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+    text(36, "data"); wav.setUint32(40, samples * 2, true);
+    for (let i = 0; i < samples; i++) wav.setInt16(44 + i * 2, i % 2 ? 2 : -2, true); // inaudível
+    keepAlive.src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+  }
+  keepAlive.play().catch(() => {});
+}
+// iPhone novo: diz que isto é uma chamada, e não um vídeo qualquer
+function audioMode(mode) {
+  try { if (navigator.audioSession) navigator.audioSession.type = mode; } catch { /* sem suporte */ }
+}
+
+// navegadores que cortam a chamada ao trocar de app
+function browserTip() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) {
+    if (navigator.standalone) return "Pelo ícone da tela inicial, o iPhone corta o som quando você troca de app. Abra este endereço direto no Safari.";
+    if (/CriOS|FxiOS|EdgiOS|OPiOS|GSA|Instagram|FBAN|FBAV|WhatsApp/.test(ua) || !/Safari/.test(ua)) return "No iPhone, use o Safari: neste navegador o som é cortado quando você troca de app.";
+  } else if (/Android/.test(ua) && /; wv\)|Instagram|FBAN|FBAV/.test(ua)) {
+    return "Abra este endereço no Chrome: aqui dentro o som é cortado quando você troca de app.";
+  }
+  return "";
+}
+$("browserTip").textContent = browserTip();
+$("browserTip").hidden = !browserTip();
 
 /* ═════════ Trocar de tela sem derrubar a sala ═════════ */
 
@@ -322,7 +369,12 @@ async function comeBack(s) {
   if (s.share?.kind === "screen") preview.play().catch(() => {});
   if (s.peer && ["failed", "disconnected"].includes(s.peer.pc.connectionState)) recover(s, s.peer);
   // ligação ou outro aplicativo pode ter tomado o microfone ou a câmera
-  if (s.mic && s.mic.getAudioTracks()[0]?.readyState === "ended") await useMic(true);
+  // (o iPhone deixa a faixa "viva", porém muda: espera um pouco e pede de novo)
+  let track = s.mic?.getAudioTracks()[0];
+  if (track?.muted) await new Promise((r) => setTimeout(r, 1200));
+  if (session !== s) return;
+  track = s.mic?.getAudioTracks()[0];
+  if (track && (track.readyState === "ended" || track.muted)) await useMic(track.enabled);
   if (session === s && s.cam && s.cam.getVideoTracks()[0]?.readyState === "ended") await toggleCam(true);
 }
 
@@ -419,7 +471,7 @@ function mediaInfo(title) {
 function onPresence(s, all) {
   if (session !== s) return;
   const mine = all[s.uid];
-  if (mine && mine.sid !== s.sid && s.announced) {
+  if (mine?.sid && mine.sid !== s.sid && s.announced) {
     leave({ keepPresence: true });
     $("lobbyMsg").textContent = "Sua conta entrou na sala em outro aparelho ou aba.";
     return;
@@ -428,11 +480,20 @@ function onPresence(s, all) {
   // outro aparelho meu fechou e levou a presença junto: refaz
   if (!mine && s.announced) announce(s);
 
-  const uid = Object.keys(all).find((id) => id !== s.uid);
+  const uid = Object.keys(all).find((id) => id !== s.uid && all[id].sid && all[id].sid !== s.byeSid);
   if (!uid) {
     // pode ser só uma oscilação: espera um pouco antes de encerrar
     if (s.other && !s.goneTimer) {
-      s.goneTimer = setTimeout(() => otherLeft(s), GRACE);
+      // celular em segundo plano perde o aviso de presença, mas a ligação continua:
+      // só encerra quando a conexão direta também cair
+      const check = () => {
+        if (session !== s) return;
+        const alive = s.peer?.pc.connectionState === "connected";
+        if (alive || (s.other?.away && Date.now() - since < AWAY_GRACE)) s.goneTimer = setTimeout(check, 3000);
+        else otherLeft(s);
+      };
+      const since = Date.now();
+      s.goneTimer = setTimeout(check, GRACE);
     }
     return render();
   }
@@ -535,7 +596,10 @@ function onSignal(s, msg) {
   if (session !== s || !msg || msg.to !== s.sid) return;
   const peer = s.peer;
   if (!peer || peer.sid !== msg.from) return void s.early.push(msg);
-  if (msg.kind === "bye") return otherLeft(s);
+  if (msg.kind === "bye") {
+    s.byeSid = msg.from; // a presença dela ainda demora um instante para sumir
+    return otherLeft(s);
+  }
   const data = msg.data && JSON.parse(msg.data);
 
   enqueue(peer, async () => {
@@ -1016,6 +1080,7 @@ async function useMic(on) {
   stopTracks(s.mic);
   s.mic = mic;
   mic.getAudioTracks()[0].enabled = on;
+  audioMode("play-and-record");
   await s.peer?.voice?.sender.replaceTrack(mic.getAudioTracks()[0]);
   tune(s);
   publish(s);
@@ -1214,6 +1279,7 @@ filmSound.volume = Number($("filmVol").value);
 // alguns navegadores só soltam o som depois de um toque
 function playAll() {
   $("unblockBtn").hidden = true;
+  startKeepAlive();
   film.play().catch(() => {});
   otherCam.play().catch(() => {});
   for (const el of [filmSound, voice]) {
@@ -1224,9 +1290,11 @@ function playAll() {
 }
 $("unblockBtn").addEventListener("click", playAll);
 // o sistema pausou por conta própria (outro áudio, fone desconectado): retoma
-for (const el of [filmSound, voice]) {
+for (const el of [filmSound, voice, keepAlive]) {
   el.addEventListener("pause", () => setTimeout(() => {
-    if (session && el.srcObject && el.paused) el.play().catch(() => {});
+    // com outro app aberto, insistir no som de fundo pausaria o vídeo de lá
+    if (el === keepAlive && document.hidden) return;
+    if (session && (el.srcObject || el === keepAlive) && el.paused) el.play().catch(() => {});
   }, 400));
 }
 
@@ -1268,7 +1336,7 @@ function render() {
 
   $("people").replaceChildren(
     person(myName, true, micOn(s), share),
-    ...(other ? [person(other.name, up, other.mic, other.sharingAt)] : [])
+    ...(other ? [person(other.away ? `${other.name} (em outro app)` : other.name, up, other.mic, other.sharingAt)] : [])
   );
 
   const [title, text] =
