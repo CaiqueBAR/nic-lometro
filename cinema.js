@@ -7,6 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { playIntro, stopIntro } from "./cinema-intro.js?v=1";
+import { startSocial, stopSocial, receiveReaction } from "./cinema-social.js?v=1";
 
 /* O Firebase só apresenta um navegador ao outro (nó "cinema").
    Vídeo e voz vão direto entre os dois, criptografados, por WebRTC. */
@@ -53,6 +54,7 @@ const PEOPLE = {
 
 let me = null;               // usuário logado
 let myName = "";
+let myKey = "";              // "nicoly" ou "caique"
 let session = null;          // tudo que vive enquanto se está na sala
 let clockOffset = 0;         // relógio do servidor - relógio daqui
 const serverNow = () => Date.now() + clockOffset;
@@ -85,6 +87,7 @@ function choose(who) {
   ({ auth, db } = seat(who));
   me = null;
   myName = PEOPLE[who].name;
+  myKey = who;
   sessionStorage.setItem("who", who); // só desta aba
   show("loading");
   stopAuth = onAuthStateChanged(auth, (user) => {
@@ -226,6 +229,13 @@ async function join() {
   show("room");
   if (!history.state?.room) history.pushState({ room: true }, "");
   playIntro(s.audio);
+  startSocial({
+    db, who: myKey, toast, now: serverNow,
+    names: Object.fromEntries(Object.entries(PEOPLE).map(([key, p]) => [key, p.name])),
+    sendReaction(emoji) {
+      if (s.peer?.fun.readyState === "open") s.peer.fun.send(emoji);
+    }
+  });
   keepAwake();
   render();
   layout();
@@ -272,6 +282,7 @@ function leave({ keepPresence = false } = {}) {
   stopTracks(s.cam);
   closeMenu();
   stopIntro();
+  stopSocial();
   s.audio.close().catch(() => {});
   $("people").replaceChildren();
   wakeLock?.release().catch(() => {});
@@ -470,6 +481,10 @@ function openPeer(s) {
     offerer: s.uid < s.other.uid,
     candidates: [], queue: Promise.resolve(), tries: 0
   };
+
+  // reações: canal direto, sem ordem nem reenvio, para chegar na hora
+  peer.fun = pc.createDataChannel("fun", { negotiated: true, id: 0, ordered: false, maxRetransmits: 2 });
+  peer.fun.onmessage = (e) => receiveReaction(e.data);
 
   pc.onicecandidate = (e) => e.candidate && send(s, peer, "ice", e.candidate.toJSON());
   pc.onconnectionstatechange = () => {
