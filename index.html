@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#ff4d8d" />
+  <meta name="theme-color" content="#fbdde5" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Nicolômetro" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -17,121 +17,147 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@400;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 
 <body>
-  <div class="hearts-bg" aria-hidden="true"></div>
+  <div class="hearts-bg" aria-hidden="true">
+    <span>💗</span><span>🌸</span><span>💕</span><span>🌷</span>
+    <span>💖</span><span>🌸</span><span>💞</span><span>💗</span>
+  </div>
 
-  <!-- Botão de emoção no canto superior esquerdo -->
-  <button class="corner-btn toto-btn" id="totoBtn">💩 Totoooo</button>
-
-  <!-- "Visto" no canto superior direito -->
-  <div class="seen-wrap">
-    <div class="seen-pill" id="seenPill">—</div>
-    <button class="corner-btn seen-btn" id="seenBtn" aria-label="Marcar como visto agora">👀</button>
+  <!-- Cantos: Totoooo à esquerda, "visto" à direita -->
+  <div class="topbar">
+    <button type="button" class="corner-btn toto-btn" id="totoBtn" aria-pressed="false">💩 Totoooo</button>
+    <div class="seen-wrap">
+      <span class="seen-pill" id="seenPill">—</span>
+      <button type="button" class="corner-btn seen-btn" id="seenBtn" aria-label="Marcar como visto agora">👀</button>
+    </div>
   </div>
 
   <main class="card">
-    <div class="title-wrap">
-      <span class="heart-deco">💖</span>
-      <h1>Nicolômetro</h1>
-      <span class="heart-deco">💖</span>
-    </div>
-    <p class="subtitle">como a menina Red Bull tá hoje? 🌸</p>
-
-    <!-- Display padrão (humor 1-10) -->
-    <div class="mood-display" id="normalDisplay">
-      <div class="emoji" id="emoji">💗</div>
-      <div class="level-label" id="levelLabel">—</div>
-      <div class="level-number"><span id="levelNumber">–</span><span class="of">/10</span></div>
-    </div>
-
-    <!-- Display RAIVA (Divertidamente) -->
-    <div class="status-display raiva-display" id="raivaDisplay" hidden>
-      <div class="raiva-char">
-        <img src="raiva.png" alt="Raiva" class="raiva-img" />
+    <header class="brand">
+      <div class="title-wrap">
+        <span class="heart-deco" aria-hidden="true">💖</span>
+        <h1>Nicolômetro</h1>
+        <span class="heart-deco" aria-hidden="true">💖</span>
       </div>
-      <div class="status-label"></div>
-    </div>
+      <p class="subtitle">como a menina Red Bull tá hoje? 🌸</p>
+    </header>
 
-    <!-- Display SONINHO -->
-    <div class="status-display soninho-display" id="soninhoDisplay" hidden>
-      <div class="sleep-char">
-        <img src="tristeza.png" alt="Tristeza" class="tristeza-img" />
+    <!-- Palco do humor: só um aparece por vez -->
+    <div class="stage">
+      <div class="mood" id="normalDisplay">
+        <div class="emoji" id="emoji">💗</div>
+        <div class="mood-name" id="levelLabel">—</div>
+        <div class="level-number"><span id="levelNumber">–</span>/10</div>
       </div>
-      <div class="status-label"></div>
-    </div>
 
-    <!-- Display TOTOOOO -->
-    <div class="status-display toto-display" id="totoDisplay" hidden>
-      <div class="toto-char">💩</div>
-      <div class="status-label">Totoooo</div>
-    </div>
-
-    <!-- Display FOMINHA -->
-    <div class="status-display fominha-display" id="fominhaDisplay" hidden>
-      <div class="fominha-char">
-        <span class="food f1">🍕</span>
-        <span class="food f2">🍔</span>
-        <span class="food f3">🍟</span>
-        <span class="food f4">🍰</span>
-        <span class="fominha-face">🤤</span>
+      <div class="mood is-raiva" id="raivaDisplay" hidden>
+        <img src="raiva.png" alt="Raiva" class="mood-char raiva-img" />
       </div>
-      <div class="status-label">Fominhaaa</div>
-    </div>
 
-    <!-- Display DENGUINHO -->
-    <div class="status-display denguinho-display" id="denguinhoDisplay" hidden>
-      <div class="denguinho-char">
-        <span class="dengo-deco d1">💕</span>
-        <span class="dengo-deco d2">💗</span>
-        <span class="dengo-deco d3">✨</span>
-        <span class="dengo-deco d4">💖</span>
-        <span class="denguinho-face">🥺</span>
+      <div class="mood is-soninho" id="soninhoDisplay" hidden>
+        <img src="tristeza.png" alt="Soninho" class="mood-char tristeza-img" />
       </div>
-      <div class="status-label">Denguinhoo 💕</div>
-    </div>
 
-    <!-- Display PREGUICINHA -->
-    <div class="status-display preguicinha-display" id="preguicinhaDisplay" hidden>
-      <div class="preguicinha-char">
-        <span class="preguica-deco p1">☁️</span>
-        <span class="preguica-deco p2">💤</span>
-        <span class="preguica-deco p3">✨</span>
-        <span class="preguicinha-face">🦥</span>
+      <div class="mood is-toto" id="totoDisplay" hidden>
+        <div class="mood-cluster" aria-hidden="true">
+          <span class="mood-face">💩</span>
+        </div>
+        <div class="mood-name">Totoooo</div>
       </div>
-      <div class="status-label">Preguicinhaaa 🦥</div>
-    </div>
 
-    <div class="bar-wrapper">
-      <div class="bar" id="bar"></div>
+      <div class="mood is-fominha" id="fominhaDisplay" hidden>
+        <div class="mood-cluster" aria-hidden="true">
+          <span class="mood-deco">🍕</span>
+          <span class="mood-deco">🍔</span>
+          <span class="mood-deco">🍟</span>
+          <span class="mood-deco">🍰</span>
+          <span class="mood-face">🤤</span>
+        </div>
+        <div class="mood-name">Fominhaaa</div>
+      </div>
+
+      <div class="mood is-denguinho" id="denguinhoDisplay" hidden>
+        <div class="mood-cluster" aria-hidden="true">
+          <span class="mood-deco">💕</span>
+          <span class="mood-deco">💗</span>
+          <span class="mood-deco">✨</span>
+          <span class="mood-deco">💖</span>
+          <span class="mood-face">🥺</span>
+        </div>
+        <div class="mood-name">Denguinhoo 💕</div>
+      </div>
+
+      <div class="mood is-preguicinha" id="preguicinhaDisplay" hidden>
+        <div class="mood-cluster" aria-hidden="true">
+          <span class="mood-deco">☁️</span>
+          <span class="mood-deco">💤</span>
+          <span class="mood-deco">✨</span>
+          <span class="mood-face">🦥</span>
+        </div>
+        <div class="mood-name">Preguicinhaaa 🦥</div>
+      </div>
+
+      <div class="mood is-xodadiii" id="xodadiiiDisplay" hidden>
+        <div class="mood-cluster" aria-hidden="true">
+          <span class="mood-deco">💭</span>
+          <span class="mood-deco">💌</span>
+          <span class="mood-deco">🌙</span>
+          <span class="mood-deco">💕</span>
+          <span class="mood-face">😢</span>
+        </div>
+        <div class="mood-name">Xodadiiii 😢</div>
+      </div>
     </div>
 
     <section class="controls" id="controls">
       <p class="controls-title">meu amor, ajusta aí 💕</p>
-      <input type="range" min="1" max="10" value="5" id="slider" />
-      <div class="slider-ticks">
-        <span class="tick-end" style="--p: 0">1</span>
-        <span class="tick-now" id="tickNow" style="--p: 0.4444">5</span>
-        <span class="tick-end" style="--p: 1">10</span>
+
+      <div class="slider-wrap" id="sliderWrap">
+        <div class="slider-track"></div>
+        <input type="range" min="1" max="10" value="5" id="slider" aria-label="Humor de 1 a 10" />
+        <span class="tick-now" id="tickNow" aria-hidden="true">5</span>
       </div>
+      <div class="slider-ends" aria-hidden="true">
+        <span>😡 1</span>
+        <span>10 🤩</span>
+      </div>
+
       <div class="status-buttons">
-        <button class="status-btn raiva-btn" id="raivaBtn">😡 Raiva</button>
-        <button class="status-btn soninho-btn" id="soninhoBtn">😴 Soninho</button>
-        <button class="status-btn fominha-btn" id="fominhaBtn">🤤 Fominha</button>
-        <button class="status-btn denguinho-btn" id="denguinhoBtn">🥺 Denguinho</button>
-        <button class="status-btn preguicinha-btn" id="preguicinhaBtn">🦥 Preguicinha</button>
+        <button type="button" class="status-btn is-raiva" id="raivaBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">😡</span>Raiva
+        </button>
+        <button type="button" class="status-btn is-soninho" id="soninhoBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">😴</span>Soninho
+        </button>
+        <button type="button" class="status-btn is-fominha" id="fominhaBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">🤤</span>Fominha
+        </button>
+        <button type="button" class="status-btn is-denguinho" id="denguinhoBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">🥺</span>Denguinho
+        </button>
+        <button type="button" class="status-btn is-preguicinha" id="preguicinhaBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">🦥</span>Preguicinha
+        </button>
+        <button type="button" class="status-btn is-xodadiii" id="xodadiiiBtn" aria-pressed="false">
+          <span class="status-ico" aria-hidden="true">😢</span>Xodadiiii
+        </button>
       </div>
-      <button id="saveBtn">Salvar humor 💗</button>
-      <p class="saved-msg" id="savedMsg"></p>
+
+      <button type="button" id="saveBtn"><span id="saveLabel" aria-live="polite">Salvar humor 💗</span></button>
+
+      <div class="meta">
+        <p class="saved-msg" id="savedMsg" role="status"></p>
+        <p class="updated" id="updated"></p>
+      </div>
     </section>
 
-    <p class="updated" id="updated"></p>
     <p class="footer-love">feito com 💘 pro meu amor</p>
   </main>
 
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 
 </html>

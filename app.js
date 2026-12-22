@@ -25,9 +25,10 @@ const LEVELS = [
 const emojiEl = document.getElementById("emoji");
 const levelLabelEl = document.getElementById("levelLabel");
 const levelNumberEl = document.getElementById("levelNumber");
-const barEl = document.getElementById("bar");
 const slider = document.getElementById("slider");
+const sliderWrap = document.getElementById("sliderWrap");
 const saveBtn = document.getElementById("saveBtn");
+const saveLabel = document.getElementById("saveLabel");
 const savedMsg = document.getElementById("savedMsg");
 const updatedEl = document.getElementById("updated");
 
@@ -38,56 +39,73 @@ const totoDisplay = document.getElementById("totoDisplay");
 const fominhaDisplay = document.getElementById("fominhaDisplay");
 const denguinhoDisplay = document.getElementById("denguinhoDisplay");
 const preguicinhaDisplay = document.getElementById("preguicinhaDisplay");
+const xodadiiiDisplay = document.getElementById("xodadiiiDisplay");
 const raivaBtn = document.getElementById("raivaBtn");
 const soninhoBtn = document.getElementById("soninhoBtn");
 const totoBtn = document.getElementById("totoBtn");
 const fominhaBtn = document.getElementById("fominhaBtn");
 const denguinhoBtn = document.getElementById("denguinhoBtn");
 const preguicinhaBtn = document.getElementById("preguicinhaBtn");
+const xodadiiiBtn = document.getElementById("xodadiiiBtn");
 const tickNow = document.getElementById("tickNow");
 
-// bolha com o número atual acompanha o pegador do slider
+// o pegador mostra o número atual e desliza junto com o preenchimento
 function moveTick(level) {
   const frac = (level - 1) / 9;
-  tickNow.style.setProperty("--p", frac);
+  sliderWrap.style.setProperty("--p", frac);
   tickNow.textContent = level;
 }
 
 // cor da barra acompanha o humor: bravo (vermelho) → apaixonada (rosa)
 const BAR_COLORS = [
-  { from: "#f05a45", to: "#d62828", glow: "rgba(214, 40, 40, 0.55)" },
-  { from: "#f87040", to: "#e14b22", glow: "rgba(225, 75, 34, 0.5)" },
-  { from: "#ff8c42", to: "#f26b21", glow: "rgba(242, 107, 33, 0.5)" },
-  { from: "#ffab4a", to: "#ff8c42", glow: "rgba(255, 140, 66, 0.45)" },
-  { from: "#ffc85c", to: "#ffab4a", glow: "rgba(255, 171, 74, 0.45)" },
-  { from: "#ffb3c8", to: "#ff8fb3", glow: "rgba(255, 143, 179, 0.45)" },
-  { from: "#ff9ec0", to: "#ff6fa5", glow: "rgba(255, 111, 165, 0.5)" },
-  { from: "#ff85b3", to: "#ff4d8d", glow: "rgba(255, 77, 141, 0.55)" },
-  { from: "#ff6fa5", to: "#f72585", glow: "rgba(247, 37, 133, 0.6)" },
-  { from: "#ff4d8d", to: "#e0218a", glow: "rgba(224, 33, 138, 0.7)" }
+  { from: "#f05a45", to: "#d62828" },
+  { from: "#f87040", to: "#e14b22" },
+  { from: "#ff8c42", to: "#f26b21" },
+  { from: "#ffab4a", to: "#ff8c42" },
+  { from: "#ffc85c", to: "#ffab4a" },
+  { from: "#ffb3c8", to: "#ff8fb3" },
+  { from: "#ff9ec0", to: "#ff6fa5" },
+  { from: "#ff85b3", to: "#ff4d8d" },
+  { from: "#ff6fa5", to: "#f72585" },
+  { from: "#ff4d8d", to: "#e0218a" }
 ];
 
 function applyBarColor(level) {
   const c = BAR_COLORS[Math.max(1, Math.min(10, level)) - 1];
-  barEl.style.setProperty("--bar-from", c.from);
-  barEl.style.setProperty("--bar-to", c.to);
-  barEl.style.setProperty("--bar-glow", c.glow);
+  sliderWrap.style.setProperty("--bar-from", c.from);
+  sliderWrap.style.setProperty("--bar-to", c.to);
 }
+
+const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 function renderLevel(level) {
   const idx = Math.max(1, Math.min(10, level)) - 1;
   const l = LEVELS[idx];
+  // só anima quando o emoji realmente mudou
+  if (emojiEl.textContent !== l.emoji && !lessMotion.matches) {
+    emojiEl.animate(
+      [{ opacity: 0.2, transform: "scale(0.88)" }, { opacity: 1, transform: "scale(1)" }],
+      { duration: 260, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" }
+    );
+  }
   emojiEl.textContent = l.emoji;
-  emojiEl.style.transform = "scale(1.15)";
-  setTimeout(() => (emojiEl.style.transform = "scale(1)"), 200);
   levelLabelEl.textContent = l.label;
   levelNumberEl.textContent = level;
-  barEl.style.width = (level * 10) + "%";
   applyBarColor(level);
   moveTick(level);
 }
 
 let currentStatus = null;
+
+const STATUS_BUTTONS = {
+  raiva: raivaBtn,
+  soninho: soninhoBtn,
+  toto: totoBtn,
+  fominha: fominhaBtn,
+  denguinho: denguinhoBtn,
+  preguicinha: preguicinhaBtn,
+  xodadiii: xodadiiiBtn
+};
 
 function applyStatus(status) {
   const next = status || null;
@@ -97,7 +115,9 @@ function applyStatus(status) {
   const isFominha = next === "fominha";
   const isDenguinho = next === "denguinho";
   const isPreguicinha = next === "preguicinha";
-  const isNormal = !isRaiva && !isSoninho && !isToto && !isFominha && !isDenguinho && !isPreguicinha;
+  const isXodadiii = next === "xodadiii";
+  const isNormal = !isRaiva && !isSoninho && !isToto && !isFominha && !isDenguinho
+    && !isPreguicinha && !isXodadiii;
 
   normalDisplay.hidden = !isNormal;
   raivaDisplay.hidden = !isRaiva;
@@ -106,7 +126,11 @@ function applyStatus(status) {
   fominhaDisplay.hidden = !isFominha;
   denguinhoDisplay.hidden = !isDenguinho;
   preguicinhaDisplay.hidden = !isPreguicinha;
-  // no modo raiva/soninho a barra some e o personagem ocupa o espaço
+  xodadiiiDisplay.hidden = !isXodadiii;
+  // destaca o botão da emoção ativa
+  for (const [key, btn] of Object.entries(STATUS_BUTTONS)) {
+    btn.setAttribute("aria-pressed", String(key === next));
+  }
   document.body.classList.toggle("status-mode", !isNormal);
 
   // só treme quando ACABOU de entrar na raiva
@@ -134,14 +158,7 @@ onValue(moodRef, (snap) => {
 });
 
 slider.addEventListener("input", (e) => {
-  const v = Number(e.target.value);
-  const l = LEVELS[v - 1];
-  emojiEl.textContent = l.emoji;
-  levelLabelEl.textContent = l.label;
-  levelNumberEl.textContent = v;
-  barEl.style.width = (v * 10) + "%";
-  applyBarColor(v);
-  moveTick(v);
+  renderLevel(Number(e.target.value));
   // mexeu na barra = voltou pro humor normal, sem precisar do botão
   applyStatus(null);
 });
@@ -152,7 +169,8 @@ const STATUS_MESSAGES = {
   toto: "💩 Totoooo!",
   fominha: "🤤 Ela está com Fominhaaa! Pede comida logo 🍕🍔",
   denguinho: "🥺 Ela está Denguinhoo... vai dar carinho 💕✨",
-  preguicinha: "🦥 Ela está com Preguicinhaaa... modo sofá ativado ☁️"
+  preguicinha: "🦥 Ela está com Preguicinhaaa... modo sofá ativado ☁️",
+  xodadiii: "😢 Ela está Xodadiiii... com saudades de você 💭💕"
 };
 
 const NTFY_TOPIC = "nicolometro-caique-8f4k2m";
@@ -194,44 +212,69 @@ async function saveMood({ level, status }) {
   });
 }
 
-saveBtn.addEventListener("click", async () => {
-  saveBtn.disabled = true;
+// ── Salvar, com trava contra clique repetido ──
+// Cada gravação dispara uma notificação, então enquanto uma está em
+// andamento (e por um instante depois) os outros toques são ignorados.
+const MIN_LOCK = 700;
+const SAVE_TIMEOUT = 8000;
+let saving = false;
+let msgTimer = null;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function showMsg(text, ms = 2200) {
+  clearTimeout(msgTimer);
+  savedMsg.textContent = text;
+  msgTimer = setTimeout(() => (savedMsg.textContent = ""), ms);
+}
+
+// devolve true só quando o Firebase confirmou
+async function guardedSave(mood) {
+  saving = true;
   try {
-    await saveMood({ level: Number(slider.value), status: null });
-    savedMsg.style.color = "#d6336c";
-    savedMsg.textContent = "Salvo 💗";
-    setTimeout(() => (savedMsg.textContent = ""), 2000);
+    const [result] = await Promise.all([
+      // sem internet o Firebase espera pra sempre: não deixa a tela travada
+      Promise.race([
+        saveMood(mood).then(() => "ok"),
+        wait(SAVE_TIMEOUT).then(() => "timeout")
+      ]),
+      wait(MIN_LOCK)
+    ]);
+    if (result === "timeout") {
+      showMsg("Sem internet? Deixa aberto que salva quando voltar", 6000);
+      return false;
+    }
+    return true;
   } catch (err) {
-    savedMsg.textContent = "Erro: " + err.message;
-    savedMsg.style.color = "#ff8a8a";
+    showMsg("Não deu pra salvar: " + err.message, 6000);
+    return false;
   } finally {
-    saveBtn.disabled = false;
+    saving = false;
   }
+}
+
+let saveLabelTimer = null;
+function setSaveState(state, text) {
+  clearTimeout(saveLabelTimer);
+  saveBtn.dataset.state = state;
+  saveLabel.textContent = text;
+}
+
+saveBtn.addEventListener("click", async () => {
+  if (saving) return;
+  setSaveState("saving", "Salvando…");
+  const ok = await guardedSave({ level: Number(slider.value), status: null });
+  if (!ok) return setSaveState("idle", "Salvar humor 💗");
+  setSaveState("saved", "Salvo 💗");
+  saveLabelTimer = setTimeout(() => setSaveState("idle", "Salvar humor 💗"), 2000);
 });
 
-raivaBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "raiva" });
-});
-
-soninhoBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "soninho" });
-});
-
-totoBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "toto" });
-});
-
-fominhaBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "fominha" });
-});
-
-denguinhoBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "denguinho" });
-});
-
-preguicinhaBtn.addEventListener("click", async () => {
-  await saveMood({ level: Number(slider.value), status: "preguicinha" });
-});
+for (const [status, btn] of Object.entries(STATUS_BUTTONS)) {
+  btn.addEventListener("click", async () => {
+    if (saving) return;
+    if (await guardedSave({ level: Number(slider.value), status })) showMsg("Salvo 💗");
+  });
+}
 
 // ── "Visto" manual ──
 // O contador fica sempre à vista e sobe sozinho. Apertar o botão
