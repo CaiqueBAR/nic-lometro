@@ -44,7 +44,7 @@ Em ~1 min o site tá em `https://SEU_USUARIO.github.io/nicolometro/`.
 
 ## Sala de cinema 🍿
 
-`cinema.html` é uma sala só para duas pessoas, com login. Dois modos:
+`cinema.html` é uma sala só para duas pessoas, com login. Para os dois assistirem no celular, entre como **Transmissão** no computador: é um terceiro lugar que só passa o filme e aproveita o login já salvo no navegador. Dois modos:
 
 - **Transmitir minha tela:** imagem e som vão direto de um navegador pro outro (WebRTC), com voz junto. Só do computador.
 - **Netflix, Prime, Disney+ e parecidos:** bloqueiam a captura (a tela sai preta). Cada um abre o filme na própria conta e vocês combinam o play pela voz.

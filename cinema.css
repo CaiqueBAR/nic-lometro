@@ -97,6 +97,13 @@ body {
 .who { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-bottom: 8px; }
 .who .btn { display: grid; justify-items: center; gap: 4px; padding: 20px 8px; font-size: 1.1rem; border-radius: 20px; }
 .who span { font-size: 2.2rem; line-height: 1.2; }
+.who .tela { grid-column: 1 / -1; grid-template-columns: auto auto; justify-content: center; gap: 0 12px; padding: 12px; text-align: left; }
+.who .tela span { grid-row: span 2; font-size: 1.8rem; align-self: center; }
+.who .tela strong, .who .tela small { justify-self: start; }
+.who .tela small { font-weight: 500; font-size: 0.85rem; color: var(--soft); }
+/* a Transmissão não fala, não ouve e não conversa: só passa o filme */
+.tv .no-tv { display: none !important; }
+.tv .start .btn { grid-column: 1 / -1; min-height: 48px; }
 .field { position: relative; display: grid; gap: 5px; }
 .panel .field input { padding-right: 96px; }
 .peek {
@@ -282,6 +289,7 @@ body {
 .toast:empty { display: none; }
 
 .stats {
+  white-space: pre-line;
   position: absolute;
   left: 10px;
   top: 10px;

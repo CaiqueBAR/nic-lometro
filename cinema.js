@@ -51,8 +51,13 @@ const canFile = Boolean(preview.captureStream);
    postal). A senha fica no Firebase: nunca escreva ela aqui, o código é público. */
 const PEOPLE = {
   nicoly: { name: "Nicoly", email: "nicoly@nicolometro.example.com" },
-  caique: { name: "Caique", email: "caique@nicolometro.example.com" }
+  caique: { name: "Caique", email: "caique@nicolometro.example.com" },
+  // terceiro lugar da sala, só para passar o filme. Não é uma conta: usa o login que
+  // já está salvo no computador (ou pede a senha de vocês na primeira vez)
+  tela: { name: "Transmissão", email: "caique@nicolometro.example.com" }
 };
+const TV = "tela";
+let isTv = false;            // esta aba é a Transmissão
 
 let me = null;               // usuário logado
 let myName = "";
@@ -84,21 +89,33 @@ const AUTH_ERRORS = {
 const authError = (e) => AUTH_ERRORS[e.code] || "Não deu certo: " + (e.code || e.message);
 
 let stopAuth = null;
-function choose(who) {
+let turn = 0;                // descarta uma escolha que ficou para trás
+async function choose(who, enter = false) {
+  const mine = ++turn;
   stopAuth?.();
-  ({ auth, db } = seat(who));
+  stopAuth = null;
   me = null;
   myName = PEOPLE[who].name;
   myKey = who;
+  isTv = who === TV;
+  document.body.classList.toggle("tv", isTv);
   sessionStorage.setItem("who", who); // só desta aba
   show("loading");
+  const owner = isTv ? await savedSeat() : who;
+  if (turn !== mine) return;
+  ({ auth, db } = seat(owner));
+  // na Transmissão, só esquece a senha que foi digitada nela mesma
+  $("logoutBtn").hidden = isTv && owner !== TV;
   stopAuth = onAuthStateChanged(auth, (user) => {
     if (!user && session) leave();
     const wasIn = me;
     me = user;
     if (user) {
-      localStorage.setItem("who", who); // sugestão para a próxima vez
-      if (!session) openLobby();
+      if (!isTv) localStorage.setItem("who", who); // sugestão para a próxima vez
+      if (session) return;
+      openLobby();
+      if (enter) $("joinBtn").click(); // a Transmissão entra direto
+      enter = false;
     } else if (wasIn) {
       forgetTab();
     } else {
@@ -106,15 +123,30 @@ function choose(who) {
     }
   });
 }
+// alguém já entrou neste navegador? A Transmissão aproveita esse login
+async function savedSeat() {
+  const saved = (who) => new Promise((done) => {
+    const off = onAuthStateChanged(seat(who).auth, (user) => { off(); done(user); });
+  });
+  for (const who of new Set([TV, localStorage.getItem("who") || "caique", "caique", "nicoly"])) {
+    if (PEOPLE[who] && await saved(who)) return who;
+  }
+  return TV;
+}
 function forgetTab() {
+  turn++;
   stopAuth?.();
+  stopAuth = null;
   me = null;
   sessionStorage.removeItem("who");
   show("who");
 }
 
 function openLobby() {
-  $("hello").textContent = `Oi, ${myName}! 💕`;
+  $("hello").textContent = isTv ? "Transmissão 📺" : `Oi, ${myName}! 💕`;
+  $("lobbyText").textContent = isTv
+    ? "Este computador só passa o filme. Vocês assistem e conversam pelos celulares."
+    : "Coloque o fone de ouvido. Sem ele, o som do filme volta pelo microfone e vira eco.";
   show("lobby");
 }
 
@@ -130,7 +162,8 @@ $("peekBtn").addEventListener("click", () => {
 
 function openLogin(who) {
   $("account").value = PEOPLE[who].email;
-  $("loginTitle").textContent = `Oi, ${PEOPLE[who].name}! 💕`;
+  $("loginTitle").textContent = isTv ? "Transmissão 📺" : `Oi, ${PEOPLE[who].name}! 💕`;
+  $("loginNote").hidden = !isTv;
   $("loginMsg").textContent = "";
   $("password").value = "";
   peek(false);
@@ -138,7 +171,7 @@ function openLogin(who) {
   $("password").focus();
 }
 for (const btn of document.querySelectorAll("[data-who]")) {
-  btn.addEventListener("click", () => choose(btn.dataset.who));
+  btn.addEventListener("click", () => choose(btn.dataset.who, btn.dataset.who === TV));
 }
 $("switchBtn").addEventListener("click", forgetTab);
 $("changeBtn").addEventListener("click", forgetTab);
@@ -186,21 +219,28 @@ $("joinBtn").addEventListener("click", async () => {
 async function join() {
   const s = session = {
     sid: crypto.randomUUID(),
-    uid: me.uid,
+    uid: isTv ? TV : me.uid,
     offs: [],                // listeners a desligar na saída
     timers: [],
     audio: new AudioContext(),
     mic: null,               // MediaStream do microfone
     cam: null,               // MediaStream da câmera
     share: null,             // { kind, name, stream, video, audio, at }
-    other: null,             // presença da outra pessoa
-    peer: null,
-    early: []                // sinais que chegaram antes da presença
+    mates: new Map(),        // quem mais está na sala: uid -> { uid, info, peer, goneTimer }
+    gens: {},                // quantas vezes recomecei a ligação com cada um
+    byes: new Set(),         // quem já se despediu, mas a presença ainda não sumiu
+    early: [],               // sinais que chegaram antes da presença
+    // a outra pessoa e a Transmissão, vistas de quem assiste
+    get mate() { return isTv ? null : [...this.mates.values()].find((m) => m.uid !== TV); },
+    get other() { return this.mate?.info || null; },
+    get peer() { return this.mate?.peer || null; },
+    get tela() { return isTv ? null : this.mates.get(TV)?.info || null; },
+    get peers() { return [...this.mates.values()].map((m) => m.peer).filter(Boolean); }
   };
   s.audio.resume();
   startKeepAlive(); // no toque de entrar, quando o navegador libera som
 
-  try {
+  if (!isTv) try {
     s.mic = await openMic();
   } catch (err) {
     toast(deviceError(err, "microfone") + " Você ouve, mas não é ouvido.", 12000);
@@ -232,12 +272,12 @@ async function join() {
 
   show("room");
   if (!history.state?.room) history.pushState({ room: true }, "");
-  playIntro(s.audio);
-  startSocial({
+  if (!isTv) playIntro(s.audio);
+  if (!isTv) startSocial({
     db, who: myKey, toast, now: serverNow,
     names: Object.fromEntries(Object.entries(PEOPLE).map(([key, p]) => [key, p.name])),
     sendReaction(emoji) {
-      if (s.peer?.fun.readyState === "open") s.peer.fun.send(emoji);
+      if (s.peer?.fun?.readyState === "open") s.peer.fun.send(emoji);
     }
   });
   keepAwake();
@@ -254,6 +294,7 @@ const status = (s) => ({
   away: onPhone && document.hidden,
   sharingAt: s.share?.at || null,
   shareKind: s.share?.kind || null,
+  gens: s.gens,
   shareName: s.share?.name || null,
   shareAudioOnly: Boolean(s.share && !s.share.video),
   sharePaused: Boolean(s.share?.kind === "file" && preview.paused)
@@ -278,9 +319,11 @@ function leave({ keepPresence = false } = {}) {
   session = null;
   s.offs.forEach((off) => off());
   s.timers.forEach(clearInterval);
-  clearTimeout(s.goneTimer);
-  if (s.peer && !keepPresence) send(s, s.peer, "bye"); // saída de propósito: avisa na hora
-  closePeer(s);
+  for (const mate of s.mates.values()) {
+    clearTimeout(mate.goneTimer);
+    if (mate.peer && !keepPresence) send(s, mate.peer, "bye"); // saída de propósito: avisa na hora
+    closePeer(mate);
+  }
   dropShare(s);
   stopTracks(s.mic);
   stopTracks(s.cam);
@@ -367,7 +410,7 @@ async function comeBack(s) {
   s.audio.resume().catch(() => {});
   playAll();
   if (s.share?.kind === "screen") preview.play().catch(() => {});
-  if (s.peer && ["failed", "disconnected"].includes(s.peer.pc.connectionState)) recover(s, s.peer);
+  for (const peer of s.peers) if (["failed", "disconnected"].includes(peer.pc.connectionState)) recover(s, peer);
   // ligação ou outro aplicativo pode ter tomado o microfone ou a câmera
   // (o iPhone deixa a faixa "viva", porém muda: espera um pouco e pede de novo)
   let track = s.mic?.getAudioTracks()[0];
@@ -451,7 +494,7 @@ setMedia("enterpictureinpicture", enterPip);
 for (const [action, paused] of [["play", true], ["pause", false]]) {
   setMedia(action, () => {
     const s = session;
-    const isPaused = s?.share?.kind === "file" ? preview.paused : s?.other?.sharePaused;
+    const isPaused = s?.share?.kind === "file" ? preview.paused : s && source(s)?.info.sharePaused;
     if (!$("playBtn").hidden && Boolean(isPaused) === paused) $("playBtn").click();
     else playAll(); // sem arquivo tocando, a conversa não pausa
   });
@@ -473,79 +516,93 @@ function onPresence(s, all) {
   const mine = all[s.uid];
   if (mine?.sid && mine.sid !== s.sid && s.announced) {
     leave({ keepPresence: true });
-    $("lobbyMsg").textContent = "Sua conta entrou na sala em outro aparelho ou aba.";
+    $("lobbyMsg").textContent = isTv
+      ? "A Transmissão foi aberta em outro aparelho ou aba."
+      : "Sua conta entrou na sala em outro aparelho ou aba.";
     return;
   }
 
   // outro aparelho meu fechou e levou a presença junto: refaz
   if (!mine && s.announced) announce(s);
 
-  const uid = Object.keys(all).find((id) => id !== s.uid && all[id].sid && all[id].sid !== s.byeSid);
-  if (!uid) {
+  for (const [uid, info] of Object.entries(all)) {
+    if (uid === s.uid || !info.sid || s.byes.has(linkId(info, s.uid))) continue;
+    let mate = s.mates.get(uid);
+    if (!mate) s.mates.set(uid, mate = { uid, peer: null, goneTimer: null });
+    clearTimeout(mate.goneTimer);
+    mate.goneTimer = null;
+    mate.info = info;
+    if (mate.peer?.sid !== linkId(info, s.uid)) openPeer(s, mate);
+  }
+  for (const mate of s.mates.values()) {
     // pode ser só uma oscilação: espera um pouco antes de encerrar
-    if (s.other && !s.goneTimer) {
-      // celular em segundo plano perde o aviso de presença, mas a ligação continua:
-      // só encerra quando a conexão direta também cair
-      const check = () => {
-        if (session !== s) return;
-        const alive = s.peer?.pc.connectionState === "connected";
-        if (alive || (s.other?.away && Date.now() - since < AWAY_GRACE)) s.goneTimer = setTimeout(check, 3000);
-        else otherLeft(s);
-      };
-      const since = Date.now();
-      s.goneTimer = setTimeout(check, GRACE);
-    }
-    return render();
+    if (!all[mate.uid]?.sid && !mate.goneTimer) waitFor(s, mate);
   }
 
-  clearTimeout(s.goneTimer);
-  s.goneTimer = null;
-  s.other = { uid, ...all[uid] };
-  if (s.peer?.sid !== s.other.sid) openPeer(s);
-
-  if (s.cam) tune(s);
+  if (s.cam || s.share) tune(s);
 
   render();
 }
 
-function otherLeft(s) {
-  if (session !== s || !s.other) return;
-  clearTimeout(s.goneTimer);
-  s.goneTimer = null;
-  toast(`${s.other.name} saiu da sala.`);
-  s.other = null;
-  closePeer(s);
-  // identidade nova: se a pessoa voltar, as duas pontas recomeçam do zero
-  s.sid = crypto.randomUUID();
-  s.announced = false;
-  announce(s);
+// celular em segundo plano perde o aviso de presença, mas a ligação continua:
+// só encerra quando a conexão direta também cair
+function waitFor(s, mate) {
+  const since = Date.now();
+  const check = () => {
+    if (session !== s || s.mates.get(mate.uid) !== mate) return;
+    const alive = mate.peer?.pc.connectionState === "connected";
+    if (alive || (mate.info.away && Date.now() - since < AWAY_GRACE)) mate.goneTimer = setTimeout(check, 3000);
+    else mateLeft(s, mate);
+  };
+  mate.goneTimer = setTimeout(check, GRACE);
+}
+
+function mateLeft(s, mate, saidBye = false) {
+  clearTimeout(mate.goneTimer);
+  closePeer(mate);
+  s.mates.delete(mate.uid);
+  toast(mate.uid === TV ? "A Transmissão saiu da sala." : `${mate.info.name} saiu da sala.`);
+  if (!saidBye) {
+    // sumiu sem avisar: se voltar, a ligação entre nós dois recomeça do zero nas
+    // duas pontas, sem mexer na ligação com o resto da sala
+    s.gens[mate.uid] = (s.gens[mate.uid] || 0) + 1;
+    publish(s);
+  }
   render();
 }
+
+// identidade de alguém numa ligação específica
+const linkId = ({ sid, gens }, uid) => (gens?.[uid] ? `${sid}/${gens[uid]}` : sid);
 
 /* ═════════ Conexão direta ═════════
    Quatro faixas fixas (voz, vídeo e som do filme, câmera) criadas uma vez só.
    Começar ou parar de transmitir apenas troca o conteúdo da faixa, sem
    renegociar nada. Quem tem o uid menor faz sempre a oferta, então as
-   duas pontas nunca se atropelam. */
+   duas pontas nunca se atropelam.
+   A Transmissão tem uma ligação com cada celular, só de ida e só com o filme. */
 
 function send(s, peer, kind, data = null) {
   push(ref(db, `cinema/signals/${peer.uid}`), {
-    from: s.sid, to: peer.sid, kind, data: data && JSON.stringify(data)
+    from: linkId(s, peer.uid), to: peer.sid, kind, data: data && JSON.stringify(data)
   }).catch((err) => console.warn("sinal não enviado", err));
 }
 
-function openPeer(s) {
-  closePeer(s);
+function openPeer(s, mate) {
+  closePeer(mate);
   const pc = new RTCPeerConnection({ iceServers: s.iceServers, bundlePolicy: "max-bundle" });
-  const peer = s.peer = {
-    pc, sid: s.other.sid, uid: s.other.uid,
-    offerer: s.uid < s.other.uid,
+  const oneWay = isTv || mate.uid === TV;
+  const peer = mate.peer = {
+    pc, mate, sid: linkId(mate.info, s.uid), uid: mate.uid,
+    oneWay, sends: !oneWay || isTv,
+    offerer: oneWay ? isTv : s.uid < mate.uid,
     candidates: [], queue: Promise.resolve(), tries: 0
   };
 
   // reações: canal direto, sem ordem nem reenvio, para chegar na hora
-  peer.fun = pc.createDataChannel("fun", { negotiated: true, id: 0, ordered: false, maxRetransmits: 2 });
-  peer.fun.onmessage = (e) => receiveReaction(e.data);
+  if (!oneWay) {
+    peer.fun = pc.createDataChannel("fun", { negotiated: true, id: 0, ordered: false, maxRetransmits: 2 });
+    peer.fun.onmessage = (e) => receiveReaction(e.data);
+  }
 
   pc.onicecandidate = (e) => e.candidate && send(s, peer, "ice", e.candidate.toJSON());
   pc.onconnectionstatechange = () => {
@@ -556,7 +613,13 @@ function openPeer(s) {
     render();
   };
 
-  if (peer.offerer) {
+  if (oneWay && isTv) {
+    const filmStream = new MediaStream();
+    peer.video = pc.addTransceiver("video", { direction: "sendonly", streams: [filmStream] });
+    peer.sound = pc.addTransceiver("audio", { direction: "sendonly", streams: [filmStream] });
+    preferCodecs(peer.video);
+    enqueue(peer, () => makeOffer(s, peer));
+  } else if (peer.offerer) {
     const filmStream = new MediaStream();
     peer.voice = pc.addTransceiver("audio", { direction: "sendrecv" });
     peer.video = pc.addTransceiver("video", { direction: "sendrecv", streams: [filmStream] });
@@ -569,21 +632,37 @@ function openPeer(s) {
   }
 
   const early = s.early.filter((m) => m.from === peer.sid);
-  s.early = [];
+  s.early = s.early.filter((m) => m.from !== peer.sid).slice(-200);
   early.forEach((m) => onSignal(s, m));
 }
 
-function closePeer(s) {
-  if (!s.peer) return;
-  clearTimeout(s.peer.timer);
-  s.peer.pc.onconnectionstatechange = null;
-  s.peer.pc.close();
-  s.peer = null;
-  film.srcObject = null;
-  filmSound.srcObject = null;
+function closePeer(mate) {
+  const { peer } = mate;
+  if (!peer) return;
+  clearTimeout(peer.timer);
+  peer.pc.onconnectionstatechange = null;
+  peer.pc.close();
+  mate.peer = null;
+  if (peer.film && film.srcObject === peer.film) film.srcObject = filmSound.srcObject = null;
+  if (peer.oneWay) return;
   voice.srcObject = null;
   otherCam.srcObject = null;
   $("unblockBtn").hidden = true;
+}
+
+// de onde vem o filme agora: se houver mais de uma transmissão, vale a mais recente
+function source(s) {
+  return [...s.mates.values()]
+    .filter((m) => !isTv && m.info.sharingAt && m.peer?.pc.connectionState === "connected")
+    .sort((a, b) => b.info.sharingAt - a.info.sharingAt)[0] || null;
+}
+function showFilm(s) {
+  // sem ninguém passando, deixa como está; só prepara a primeira ligação
+  const peer = source(s)?.peer || (!film.srcObject && s.peers.find((p) => p.film));
+  if (!peer?.film || film.srcObject === peer.film) return;
+  film.srcObject = peer.film;
+  filmSound.srcObject = peer.filmSound;
+  playAll();
 }
 
 function enqueue(peer, job) {
@@ -593,12 +672,13 @@ function enqueue(peer, job) {
 }
 
 function onSignal(s, msg) {
-  if (session !== s || !msg || msg.to !== s.sid) return;
-  const peer = s.peer;
-  if (!peer || peer.sid !== msg.from) return void s.early.push(msg);
+  if (session !== s || !msg?.to?.startsWith(s.sid)) return;
+  const peer = s.peers.find((p) => p.sid === msg.from);
+  if (!peer) return void s.early.push(msg);
+  if (msg.to !== linkId(s, peer.uid)) return; // de uma ligação que já recomeçou
   if (msg.kind === "bye") {
-    s.byeSid = msg.from; // a presença dela ainda demora um instante para sumir
-    return otherLeft(s);
+    s.byes.add(msg.from);
+    return mateLeft(s, peer.mate, true);
   }
   const data = msg.data && JSON.parse(msg.data);
 
@@ -607,7 +687,9 @@ function onSignal(s, msg) {
     if (pc.signalingState === "closed") return;
     if (msg.kind === "offer") {
       await pc.setRemoteDescription(data);
-      if (!peer.voice) {
+      if (peer.oneWay) {
+        [peer.video, peer.sound] = pc.getTransceivers();
+      } else if (!peer.voice) {
         [peer.voice, peer.video, peer.sound, peer.cam] = pc.getTransceivers();
         for (const t of pc.getTransceivers()) t.direction = "sendrecv";
         const filmStream = new MediaStream();
@@ -645,24 +727,25 @@ async function makeOffer(s, peer, iceRestart = false) {
 // roda nas duas pontas assim que a negociação fecha
 async function ready(s, peer) {
   for (const c of peer.candidates.splice(0)) await peer.pc.addIceCandidate(c).catch(() => {});
-  if (!film.srcObject) {
-    film.srcObject = new MediaStream([peer.video.receiver.track]);
-    filmSound.srcObject = new MediaStream([peer.sound.receiver.track]);
-    voice.srcObject = new MediaStream([peer.voice.receiver.track]);
+  if (!peer.film && !isTv) {
+    peer.film = new MediaStream([peer.video.receiver.track]);
+    peer.filmSound = new MediaStream([peer.sound.receiver.track]);
+    if (peer.voice) voice.srcObject = new MediaStream([peer.voice.receiver.track]);
     if (peer.cam) otherCam.srcObject = new MediaStream([peer.cam.receiver.track]);
     // uma folguinha no filme evita engasgo; a voz fica sem folga nenhuma
     for (const t of [peer.video, peer.sound]) {
       if ("jitterBufferTarget" in t.receiver) t.receiver.jitterBufferTarget = 150;
     }
+    showFilm(s);
     playAll();
   }
-  await peer.voice.sender.replaceTrack(s.mic?.getAudioTracks()[0] || null);
+  await peer.voice?.sender.replaceTrack(s.mic?.getAudioTracks()[0] || null);
   await peer.cam?.sender.replaceTrack(s.cam?.getVideoTracks()[0] || null);
-  await loadShare(s);
+  await loadShare(s, [peer]);
 }
 
 function recover(s, peer) {
-  if (session !== s || s.peer !== peer) return;
+  if (session !== s || peer.mate.peer !== peer) return;
   peer.tries++;
   if (peer.tries === 3) {
     toast(peer.wasUp
@@ -729,15 +812,15 @@ async function setEncoding(sender, values, extra = {}) {
 
 // um ajuste por vez: dois ao mesmo tempo se anulam
 function tune(s) {
-  const peer = s.peer;
-  if (!peer?.voice) return;
-  return (peer.tuning = (peer.tuning || Promise.resolve()).then(() => applyQuality(s, peer)).catch(() => {}));
+  return Promise.all(s.peers.filter((p) => p.sends && p.video).map((peer) => (
+    peer.tuning = (peer.tuning || Promise.resolve()).then(() => applyQuality(s, peer)).catch(() => {})
+  )));
 }
 async function applyQuality(s, peer) {
-  if (s.peer !== peer) return;
-  await setEncoding(peer.voice.sender, { maxBitrate: 96_000, priority: "high", networkPriority: "high" });
+  if (peer.mate.peer !== peer) return;
+  if (peer.voice) await setEncoding(peer.voice.sender, { maxBitrate: 96_000, priority: "high", networkPriority: "high" });
   // com filme na tela a câmera vira miniatura: a internet fica pro filme
-  const film = s.share || s.other?.sharingAt;
+  const film = s.share || source(s);
   if (s.cam && peer.cam) await setEncoding(peer.cam.sender, {
     maxBitrate: film ? 800_000 : 4_000_000, priority: film ? "very-low" : "medium"
   });
@@ -773,7 +856,7 @@ const BLOCKED = "Este navegador bloqueou o compartilhamento de tela. Abra a sala
 function shareFailed(s, reason) {
   if (session !== s) return;
   s.problem = reason;
-  if (s.share || s.other?.sharingAt || s.cam || s.other?.cam) toast(reason, 12000);
+  if (s.share || source(s) || s.cam || s.other?.cam) toast(reason, 12000);
   render();
 }
 
@@ -807,7 +890,8 @@ async function chooseScreen(s, surface) {
       // sem os filtros de chamada, que estragam música e trilha
       audio: skipSound ? false : {
         echoCancellation: false, noiseSuppression: false, autoGainControl: false,
-        channelCount: 2, restrictOwnAudio: true
+        channelCount: 2, restrictOwnAudio: true,
+        suppressLocalAudioPlayback: isTv // na Transmissão, o som da guia sai só nos celulares
       },
       systemAudio: "include",
       windowAudio: "window", // só o som da janela escolhida
@@ -849,7 +933,7 @@ async function chooseScreen(s, surface) {
     toast(got === "window"
       ? "Essa janela veio sem som. Para ter som, transmita a guia ou a tela inteira."
       : "Veio sem som. Pare, compartilhe de novo e marque a opção de compartilhar o áudio.", 10000);
-  } else if (got === "monitor" && !noEcho) {
+  } else if (got === "monitor" && !noEcho && !isTv) {
     toast("Este navegador devolve o som da chamada na tela inteira. Atualize o Chrome, ou transmita a guia.", 12000);
   }
   watchForBlack(s, s.share);
@@ -866,7 +950,7 @@ $("fileInput").addEventListener("change", async () => {
   dropShare(s);
   const url = URL.createObjectURL(file);
   preview.src = url;
-  preview.muted = false;
+  preview.muted = isTv; // na Transmissão, o som sai só nos celulares
   preview.volume = Number($("filmVol").value);
   try {
     await preview.play();
@@ -939,17 +1023,15 @@ function stopShare() {
 }
 
 // coloca (ou tira) o filme das faixas já abertas
-async function loadShare(s) {
-  const peer = s.peer;
-  if (!peer?.video) return;
-  try {
+async function loadShare(s, peers = s.peers) {
+  for (const peer of peers) if (peer.sends && peer.video) try {
     await peer.video.sender.replaceTrack(s.share?.video || null);
     await peer.sound.sender.replaceTrack(s.share?.audio || null);
-    await tune(s);
   } catch (err) {
     // conexão caindo no meio da troca: ready() carrega tudo de novo quando voltar
     console.warn("faixa não trocada:", err.message);
   }
+  await tune(s);
 }
 
 $("quality").addEventListener("change", async () => {
@@ -994,8 +1076,10 @@ const fmt = (t) => {
 $("playBtn").addEventListener("click", () => {
   const s = session;
   if (s?.share?.kind === "file" && controlsMine()) return preview.paused ? preview.play().catch(() => {}) : preview.pause();
+  const from = s && source(s);
+  if (!from) return;
   set(ref(db, "cinema/cue"), {
-    to: s?.other?.uid || null, kind: s?.other?.sharePaused ? "play" : "pause", at: serverNow(), id: crypto.randomUUID()
+    to: from.uid, kind: from.info.sharePaused ? "play" : "pause", at: serverNow(), id: crypto.randomUUID()
   }).catch(() => toast("Não deu pra avisar. Tenta de novo."));
 });
 
@@ -1018,7 +1102,7 @@ for (const type of ["play", "pause"]) {
 // com os dois transmitindo, os controles são do vídeo que está em destaque
 const bothOn = () => screenEl.dataset.mode === "both";
 const controlsMine = () => session?.share?.kind === "file"
-  && (screenEl.dataset.mode !== "both" || focus === "mine" || session.other?.shareKind !== "file");
+  && (screenEl.dataset.mode !== "both" || focus === "mine" || source(session)?.info.shareKind !== "file");
 
 let focus = "theirs";        // "theirs", "mine" ou "split"
 $("splitBtn").addEventListener("click", () => {
@@ -1310,15 +1394,17 @@ function person(name, on, mic, sharing) {
 function render() {
   const s = session;
   if (!s) return;
-  const { other } = s;
+  showFilm(s);
+  const { other, tela } = s;
   const up = s.peer?.pc.connectionState === "connected";
-  const watching = Boolean(other?.sharingAt && up);
+  const from = source(s)?.info;         // quem está passando o filme
+  const watching = Boolean(from);
 
   const { share } = s;
-  const theirs = watching && !other.shareAudioOnly;
+  const theirs = watching && !from.shareAudioOnly;
   const mine = Boolean(share?.video && !share.mirror);
   const both = theirs && mine;
-  const music = watching && other.shareKind === "file" && other.shareAudioOnly;
+  const music = watching && from.shareKind === "file" && from.shareAudioOnly;
   const file = share?.kind === "file";
 
   screenEl.dataset.mode = both ? "both" : theirs ? "watch" : file ? "play" : share ? "share" : music ? "share" : "idle";
@@ -1335,16 +1421,19 @@ function render() {
   screenEl.classList.toggle("has-cam", otherCamOn || Boolean(s.cam));
 
   $("people").replaceChildren(
-    person(myName, true, micOn(s), share),
-    ...(other ? [person(other.away ? `${other.name} (em outro app)` : other.name, up, other.mic, other.sharingAt)] : [])
+    person(myName, true, isTv || micOn(s), share),
+    ...[...s.mates.values()].map(({ uid, info, peer }) => person(
+      info.away ? `${info.name} (em outro app)` : info.name,
+      peer?.pc.connectionState === "connected", uid === TV || info.mic, info.sharingAt
+    ))
   );
 
-  const [title, text] =
+  const [title, text] = isTv ? tvText(s) :
     share ? ["Você está transmitindo", !other ? "Quando a outra pessoa entrar, ela já vê." : up ? `${other.name} está vendo sua tela.` : "Conectando…"]
-    : music ? [`🎵 ${other.shareName || "Música"}`, `${other.name} está tocando.`]
+    : music ? [`🎵 ${from.shareName || "Música"}`, `${from.name} está tocando.`]
     : !other ? ["Esperando seu amor chegar 💕", "É só a outra pessoa entrar com a conta dela."]
     : !up ? [`Conectando com ${other.name}…`, ""]
-    : ["Ninguém está transmitindo ainda", canShare ? "Escolha o que vocês vão ver." : "Quem estiver no computador transmite, e aparece aqui."];
+    : ["Ninguém está transmitindo ainda", tela ? "Escolha no computador da Transmissão." : canShare ? "Escolha o que vocês vão ver." : "Quem estiver no computador transmite, e aparece aqui."];
   $("waitTitle").textContent = title;
   $("waitText").textContent = (!share && !music && s.problem) || text;
   $("waitText").classList.toggle("problem", Boolean(!share && !music && s.problem));
@@ -1355,9 +1444,9 @@ function render() {
   tool("shareBtn", share?.kind === "screen" ? "on" : "", share?.kind === "screen" ? "Parar de transmitir" : "Compartilhar tela");
   tool("camBtn", s.cam ? "on" : "", s.cam ? "Desligar câmera" : "Ligar câmera");
   tool("fileBtn", file ? "on" : "", file ? "Parar o vídeo" : "Vídeo do computador");
-  const theirFile = watching && other.shareKind === "file";
+  const theirFile = watching && from.shareKind === "file";
   const ownControls = controlsMine();
-  const paused = ownControls ? preview.paused : other?.sharePaused;
+  const paused = ownControls ? preview.paused : from?.sharePaused;
   $("playBtn").hidden = !file && !theirFile;
   $("playBtn").querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
   $("playBtn").setAttribute("aria-label", paused ? "Continuar para os dois" : "Pausar para os dois");
@@ -1365,8 +1454,17 @@ function render() {
   $("splitBtn").hidden = !both;
   $("splitBtn").setAttribute("aria-label", focus === "split" ? "Destacar uma tela" : "Ver as duas lado a lado");
   $("pipBtn").hidden = !canPip || !theirs;
-  mediaInfo(share ? share.name || "Transmitindo" : other?.sharingAt ? other.shareName || `Filme com ${other.name}` : other ? `Com ${other.name}` : "Esperando na sala");
-  if (!share && !other?.sharingAt) $("stats").textContent = "";
+  mediaInfo(share ? share.name || "Transmitindo" : from ? from.shareName || (other ? `Filme com ${other.name}` : "Filme") : other ? `Com ${other.name}` : "Esperando na sala");
+  if (!share && !from) $("stats").textContent = "";
+}
+
+function tvText(s) {
+  const mates = [...s.mates.values()];
+  const names = (list) => list.map((m) => m.info.name).join(" e ");
+  const on = mates.filter((m) => m.peer?.pc.connectionState === "connected");
+  if (s.share) return ["Transmitindo", on.length ? `Passando para ${names(on)}.` : "Quando vocês entrarem pelos celulares, já aparece lá."];
+  if (!mates.length) return ["Tudo pronto 📺", "Entrem na sala pelos celulares. O que você passar aqui aparece lá."];
+  return ["O que vamos ver?", on.length ? `${names(on)} já ${on.length > 1 ? "estão" : "está"} na sala.` : `Conectando com ${names(mates)}…`];
 }
 
 // aparelho que não transmite não mostra botão que não funciona
@@ -1375,6 +1473,7 @@ for (const [what, can] of [["screen", canShare], ["file", canFile]]) {
 }
 if (!canShare || !canFile) for (const btn of $("start").children) btn.classList.add("wide");
 $("qualityBox").hidden = !canShare && !canFile;
+document.querySelector(`[data-who="${TV}"]`).hidden = !canShare && !canFile;
 
 function tool(id, state, label) {
   const el = $(id);
@@ -1390,14 +1489,20 @@ const LIMITS = {
 };
 
 async function updateStats(s) {
-  const peer = s.peer;
-  if (session !== s || peer?.pc.connectionState !== "connected") return;
-  const sending = Boolean(s.share?.video) && !(s.other?.sharingAt && !s.other.shareAudioOnly);
-  if (!sending && !s.other?.sharingAt) return;
+  if (session !== s) return;
+  const from = source(s);
+  const sending = Boolean(s.share?.video) && !(from && !from.info.shareAudioOnly);
+  const peers = (sending ? s.peers.filter((p) => p.sends) : [from?.peer]).filter((p) => p?.pc.connectionState === "connected");
+  const lines = await Promise.all(peers.map((p) => linkStats(p, sending)));
+  if (session !== s) return;
+  const text = lines.map((line, i) => line && (isTv ? `${peers[i].mate.info.name}: ${line}` : line)).filter(Boolean).join("\n");
+  if (text) $("stats").textContent = text;
+}
+async function linkStats(peer, sending) {
   // só a faixa do filme: a câmera também é vídeo
   const stats = [...(await (sending ? peer.video.sender : peer.video.receiver).getStats()).values()];
   const v = stats.find((r) => r.kind === "video" && r.type === (sending ? "outbound-rtp" : "inbound-rtp"));
-  if (!v?.frameHeight) return;
+  if (!v?.frameHeight) return "";
   const bytes = sending ? v.bytesSent : v.bytesReceived;
   const last = peer.last;
   peer.last = { bytes, t: v.timestamp, sending };
@@ -1411,7 +1516,7 @@ async function updateStats(s) {
   // no comecinho a qualidade ainda está subindo: só avisa se continuar
   peer.limited = sending && LIMITS[v.qualityLimitationReason] ? (peer.limited || 0) + 1 : 0;
   if (peer.limited > 6) parts.push(LIMITS[v.qualityLimitationReason]);
-  if (session === s) $("stats").textContent = parts.join(" · ");
+  return parts.join(" · ");
 }
 
 // começa pela pessoa desta aba, ou pela última que usou o aparelho

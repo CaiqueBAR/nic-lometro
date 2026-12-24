@@ -21,7 +21,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@400;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="cinema.css?v=8" />
+  <link rel="stylesheet" href="cinema.css?v=9" />
 </head>
 
 <body data-view="loading">
@@ -60,11 +60,13 @@
     <div class="who">
       <button class="btn" type="button" data-who="nicoly"><span aria-hidden="true">🌸</span>Nicoly</button>
       <button class="btn" type="button" data-who="caique"><span aria-hidden="true">💘</span>Caique</button>
+      <button class="btn tela" type="button" data-who="tela"><span aria-hidden="true">📺</span><strong>Transmissão</strong><small>Este computador só passa o filme</small></button>
     </div>
   </section>
 
   <form class="panel" id="loginForm" data-show="login">
     <h2 id="loginTitle">Oi! 💕</h2>
+    <p id="loginNote" hidden>É a senha de vocês, só na primeira vez neste computador.</p>
     <input type="text" id="account" autocomplete="username" hidden readonly />
     <div class="field">
       <label for="password">Senha</label>
@@ -79,7 +81,7 @@
   <!-- Antessala: o clique aqui também libera som e microfone no navegador -->
   <section class="panel" data-show="lobby">
     <h2 id="hello">Oi! 💕</h2>
-    <p>Coloque o fone de ouvido. Sem ele, o som do filme volta pelo microfone e vira eco.</p>
+    <p id="lobbyText"></p>
     <p class="tip" id="browserTip" hidden></p>
     <p class="form-msg" id="lobbyMsg" role="status"></p>
     <button class="btn primary" type="button" id="joinBtn">Entrar na sala</button>
@@ -103,7 +105,7 @@
         <p id="waitText"></p>
         <div class="start" id="start">
           <button class="btn primary" type="button" data-do="screen"><svg class="ic" aria-hidden="true"><use href="#i-screen" /></svg>Compartilhar tela</button>
-          <button class="btn" type="button" data-do="cam"><svg class="ic" aria-hidden="true"><use href="#i-cam" /></svg>Compartilhar câmera</button>
+          <button class="btn no-tv" type="button" data-do="cam"><svg class="ic" aria-hidden="true"><use href="#i-cam" /></svg>Compartilhar câmera</button>
           <button class="btn" type="button" data-do="file"><svg class="ic" aria-hidden="true"><use href="#i-file" /></svg>Vídeo do computador</button>
         </div>
       </div>
@@ -158,21 +160,21 @@
 
     <div class="dock" id="dock">
       <div class="tray" id="tray" role="group" aria-label="Reações" hidden></div>
-      <div class="split">
+      <div class="split no-tv">
         <button class="tool" type="button" id="micBtn"><svg class="ic" aria-hidden="true"><use href="#i-mic" /></svg></button>
         <button class="tool more" type="button" data-menu="mic" aria-label="Escolher microfone"><svg class="ic" aria-hidden="true"><use href="#i-up" /></svg></button>
       </div>
-      <div class="split">
+      <div class="split no-tv">
         <button class="tool" type="button" id="deafBtn"><svg class="ic" aria-hidden="true"><use href="#i-phones" /></svg></button>
         <button class="tool more" type="button" data-menu="sound" aria-label="Volumes e saída de som"><svg class="ic" aria-hidden="true"><use href="#i-up" /></svg></button>
       </div>
       <div class="split">
         <button class="tool" type="button" id="shareBtn" data-do="screen"><svg class="ic" aria-hidden="true"><use href="#i-screen" /></svg></button>
-        <button class="tool" type="button" id="camBtn" data-do="cam"><svg class="ic" aria-hidden="true"><use href="#i-cam" /></svg></button>
+        <button class="tool no-tv" type="button" id="camBtn" data-do="cam"><svg class="ic" aria-hidden="true"><use href="#i-cam" /></svg></button>
         <button class="tool" type="button" id="fileBtn" data-do="file"><svg class="ic" aria-hidden="true"><use href="#i-file" /></svg></button>
         <button class="tool" type="button" data-menu="set" aria-label="Ajustes" title="Ajustes"><svg class="ic" aria-hidden="true"><use href="#i-gear" /></svg></button>
       </div>
-      <div class="split social">
+      <div class="split social no-tv">
         <button class="tool" type="button" id="chatBtn" title="Conversa"><svg class="ic" aria-hidden="true"><use href="#i-chat" /></svg><span>Conversar…</span></button>
         <button class="tool" type="button" id="reactBtn" aria-label="Reagir" title="Reagir"><svg class="ic" aria-hidden="true"><use href="#i-smile" /></svg></button>
         <button class="tool" type="button" id="filmsBtn" aria-label="Lista de filmes" title="Lista de filmes"><svg class="ic" aria-hidden="true"><use href="#i-list" /></svg></button>
@@ -192,11 +194,11 @@
             <button type="button" data-surface="monitor"><strong>A tela inteira</strong>Mostra tudo, até as notificações</button>
           </div>
         </section>
-        <section data-part="mic">
+        <section data-part="mic" class="no-tv">
           <h3>Microfone</h3>
           <div class="devices" data-kind="audioinput"></div>
         </section>
-        <section data-part="sound">
+        <section data-part="sound" class="no-tv">
           <div id="volumes">
             <h3>Volume</h3>
             <label class="vol">Filme <input type="range" id="filmVol" min="0" max="1" step="0.01" value="1" /></label>
@@ -208,8 +210,8 @@
           </div>
         </section>
         <section data-part="set">
-          <h3>Câmera</h3>
-          <div class="devices" data-kind="videoinput"></div>
+          <h3 class="no-tv">Câmera</h3>
+          <div class="devices no-tv" data-kind="videoinput"></div>
           <div id="qualityBox">
             <h3>Qualidade da transmissão</h3>
             <select id="quality" aria-label="Qualidade da transmissão">
@@ -226,6 +228,8 @@
               de compartilhar o áudio.</p>
             <p><strong>Netflix, Prime, Disney+ e parecidos:</strong> eles bloqueiam a captura e a tela fica preta. Cada um
               abre na própria conta e vocês combinam o play pela voz.</p>
+            <p><strong>Os dois no celular:</strong> entre como <em>Transmissão</em> no computador. Ele só passa o filme, e
+              cada um assiste e conversa pelo próprio celular.</p>
             <p>Transmitir a tela só funciona no computador, no Chrome ou Edge. No celular dá pra assistir, falar e usar a
               câmera.</p>
           </details>
@@ -251,7 +255,7 @@
     <button type="button">Pular</button>
   </div>
 
-  <script type="module" src="cinema.js?v=8"></script>
+  <script type="module" src="cinema.js?v=9"></script>
 </body>
 
 </html>
